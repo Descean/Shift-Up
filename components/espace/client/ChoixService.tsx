@@ -3,11 +3,12 @@
 /** Espace client — nouvelle demande : choisir le service (le montage de dossiers en tête). */
 import Link from "next/link";
 import { SECTORS } from "@/lib/catalogue";
+import { domaineVisible } from "@/lib/surface";
 
 const MONTAGE = "marches-publics";
 
 export default function ChoixService() {
-  const autres = SECTORS.filter((s) => s.id !== MONTAGE);
+  const autres = SECTORS.filter((s) => s.id !== MONTAGE && domaineVisible(s.id));
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-6 border-b border-su-lavande pb-5">
@@ -24,6 +25,7 @@ export default function ChoixService() {
         <span className="inline-flex items-center gap-2 self-start rounded-xl bg-su-nuit px-5 py-2.5 text-sm font-semibold text-white sm:self-auto">Commencer <i className="fas fa-arrow-right text-xs transition group-hover:translate-x-0.5" /></span>
       </Link>
 
+      {autres.length > 0 && <>
       <h2 className="mb-3 mt-8 text-sm font-bold text-su-nuit">Nos autres services</h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {autres.map((s) => (
@@ -35,6 +37,7 @@ export default function ChoixService() {
           </Link>
         ))}
       </div>
+      </>}
     </div>
   );
 }

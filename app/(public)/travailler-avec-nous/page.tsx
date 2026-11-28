@@ -10,7 +10,10 @@ import toast from "react-hot-toast";
 import { BandeauTitre, titreFont } from "@/components/site/Gabarit";
 import { HCaptchaField } from "@/components/ui/HCaptchaField";
 import { NATURES } from "@/lib/tarifs-montage";
-import { SECTORS } from "@/lib/catalogue";
+import { SECTORS as CATALOGUE } from "@/lib/catalogue";
+import { domaineVisible } from "@/lib/surface";
+
+const SECTORS = CATALOGUE.filter((s) => domaineVisible(s.id));
 
 const champ = "w-full rounded-xl border border-su-lavande px-4 py-3 text-sm text-su-nuit focus:border-su-bleu focus:outline-none";
 const MONTAGE = "marches-publics";

@@ -4,7 +4,11 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { BandeauTitre, TitrePoints, titreFont } from "@/components/site/Gabarit";
 import { Icone } from "@/components/home/icones";
-import { SECTORS, ICONES_DOMAINES as ICONES, type Sector, type ServiceItem } from "@/lib/catalogue";
+import { SECTORS as CATALOGUE, ICONES_DOMAINES as ICONES, type Sector, type ServiceItem } from "@/lib/catalogue";
+import { domaineVisible } from "@/lib/surface";
+
+/** Domaines vendus en ligne (lib/surface.ts) ; les autres reviennent quand ils seront prêts. */
+const SECTORS = CATALOGUE.filter((s) => domaineVisible(s.id));
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 
@@ -118,7 +122,9 @@ export default function ServicesPage() {
   return (
     <div className="min-h-screen bg-white">
       <BandeauTitre titre="Nos domaines" accent="d'intervention."
-        texte={`${SECTORS.length} domaines et ${nbOffres} offres, du dossier d'appel d'offres au tableau de bord. Choisissez un domaine pour voir les prix et les délais ; déposez votre dossier et recevez le devis.`} />
+        texte={SECTORS.length > 1
+          ? `${SECTORS.length} domaines et ${nbOffres} offres. Choisissez un domaine pour voir les prix et les délais ; déposez votre dossier et recevez le devis.`
+          : `Demande de cotation, DRP, appel d'offres, AMI, demande de propositions, marchés des bailleurs : déposez votre dossier et la date limite, recevez le devis, suivez le montage jusqu'à la livraison.`} />
 
       <div className="mx-auto max-w-[1200px] px-6 py-14">
         <div className="flex flex-col items-start gap-8 lg:flex-row">
