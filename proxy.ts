@@ -50,6 +50,7 @@ import { withAuth } from "next-auth/middleware";
 import { NextResponse, NextRequest } from "next/server";
 import { rateLimit } from "@/lib/ratelimit";
 import type { JWT } from "next-auth/jwt";
+import { cheminMasque, redirectionMasque } from "@/lib/surface";
 
 // ─── Configuration du rate limiter ────────────────────────────────────────────
 
@@ -86,6 +87,9 @@ async function checkRateLimit(ip: string, path: string): Promise<boolean> {
 export default withAuth(
   async function middleware(req: NextRequest & { nextauth: { token: JWT | null } }) {
     const { pathname } = req.nextUrl;
+
+    // ── 0. Modules masqués (lib/surface.ts) : la page existe encore, mais on renvoie ailleurs ──
+    if (cheminMasque(pathname)) return NextResponse.redirect(new URL(redirectionMasque(pathname), req.url));
 
     // ── 1. Rate limiting sur les routes sensibles ──────────────────────────
     // On applique le limiteur uniquement sur les méthodes POST (lectures non limitées)
@@ -165,7 +169,8 @@ export default withAuth(
     // withAuth callback : définit si l'utilisateur est "autorisé" à accéder à la route
     // Ici : toute route du matcher nécessite un token valide
     callbacks: {
-      authorized: ({ token }) => !!token,
+      // Une page masquée est redirigée avant tout : pas besoin de session pour la voir disparaître
+      authorized: ({ token, req }) => cheminMasque(req.nextUrl.pathname) || !!token,
     },
   }
 );
@@ -175,6 +180,9 @@ export const config = {
   matcher: [
     // Toutes les sous-routes du dashboard (contrôle d'accès RBAC)
     "/dashboard/:path*",
+    // Pages publiques de modules masqués (redirigées, voir lib/surface.ts)
+    "/boutique/:path*",
+    "/blog/:path*",
     // Routes API d'authentification (rate limiting — note : sans effet réel,
     // voir le commentaire en tête de fichier ; le vrai rate limiting du
     // login vit dans lib/auth.ts)

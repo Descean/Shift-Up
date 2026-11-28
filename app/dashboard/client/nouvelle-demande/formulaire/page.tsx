@@ -9,12 +9,13 @@ import { televerser } from "@/lib/televerser";
 import { SECTEUR_MONTAGE, dossierVide, type DossierSaisie } from "@/lib/montage";
 import FicheMarche, { ficheComplete } from "@/components/prestations/FicheMarche";
 import { SECTORS as CATALOGUE, trouverDomaine, prixOffre } from "@/lib/catalogue";
+import { domaineVisible } from "@/lib/surface";
 /* ─── Types ─────────────────────────────────────────────────────────────── */
 interface Service { id: string; title: string; description: string; priceMin: number; priceMax: number | null; duration: string | null; }
 
 /* ─── Catalogue (source commune avec la page /services) ────────────────── */
 const SECTORS = [
-  ...CATALOGUE.map((d) => ({ value: d.label, id: d.id, icon: d.icon, color: "from-primary to-accent", desc: d.intro })),
+  ...CATALOGUE.filter((d) => domaineVisible(d.id)).map((d) => ({ value: d.label, id: d.id, icon: d.icon, color: "from-primary to-accent", desc: d.intro })),
   { value: "Autre", id: "autre", icon: "fas fa-box-open", color: "from-primary to-accent", desc: "Besoin spécifique non listé ci-dessus" },
 ];
 

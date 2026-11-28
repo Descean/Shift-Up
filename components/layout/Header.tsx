@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useSession, signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import Button from "@/components/ui/Button";
+import { cheminMasque, liensVisibles } from "@/lib/surface";
 
 // Menus du site, regroupés : tous les liens d'origine restent, rangés en deux sous-menus
 type Lien = { href: string; label: string; texte?: string };
@@ -24,6 +25,11 @@ const navLinks: Entree[] = [
   ] },
   { href: "/contact", label: "Contact" },
 ];
+/** Menus limités aux modules visibles (lib/surface.ts) ; un groupe réduit à un seul lien devient ce lien. */
+const navVisibles: Entree[] = navLinks
+  .map((e) => ("enfants" in e ? { ...e, enfants: liensVisibles(e.enfants) } : e))
+  .filter((e) => ("enfants" in e ? e.enfants.length > 0 : !cheminMasque(e.href)))
+  .map((e) => ("enfants" in e && e.enfants.length === 1 ? { href: e.enfants[0].href, label: e.enfants[0].label } : e));
 const aplatir = (e: Entree[]): Lien[] => e.flatMap((x) => ("enfants" in x ? x.enfants : [x]));
 
 export default function Header() {
@@ -90,7 +96,7 @@ export default function Header() {
 
         {/* Desktop Nav */}
         <nav className="hidden lg:flex items-center gap-1">
-          {navLinks.map((e) => "enfants" in e ? (
+          {navVisibles.map((e) => "enfants" in e ? (
             <div key={e.label} className="relative" onMouseEnter={() => setSousMenu(e.label)} onMouseLeave={() => setSousMenu(null)}>
               <button type="button" onClick={() => setSousMenu(sousMenu === e.label ? null : e.label)} aria-expanded={sousMenu === e.label}
                 className={cn("flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200",
@@ -246,7 +252,7 @@ export default function Header() {
             )}
           >
             <div className="container-custom py-4 flex flex-col gap-1">
-              {aplatir(navLinks).map((link) => (
+              {aplatir(navVisibles).map((link) => (
                 <Link
                   key={link.href}
                   href={link.href}

@@ -2,17 +2,19 @@ import Link from "next/link";
 import { ENTREPRISE } from "@/lib/entreprise";
 import Image from "next/image";
 import NewsletterForm from "./NewsletterForm";
+import { liensVisibles } from "@/lib/surface";
 
+// Ce que SHIFT UP vend en ligne aujourd'hui (voir lib/surface.ts)
 const services = [
-  "Conseil Stratégique",
-  "Solutions Numériques",
-  "Formation & Coaching",
-  "Marketing Digital",
-  "Juridique & Fiscal",
-  "Finance & Comptabilité",
+  "Montage complet du dossier",
+  "Offre technique",
+  "Offre financière",
+  "Pièces administratives et formulaires",
+  "Relecture et contrôle de conformité",
+  "Dépôt de l'offre",
 ];
 
-const quickLinks = [
+const quickLinks = liensVisibles([
   { href: "/a-propos", label: "À propos" },
   { href: "/services", label: "Nos services" },
   { href: "/blog", label: "Blog & Ressources" },
@@ -21,7 +23,7 @@ const quickLinks = [
   { href: "/contact", label: "Contact" },
   { href: "/connexion", label: "Espace client" },
   { href: "/travailler-avec-nous", label: "Travailler avec nous" },
-];
+]);
 
 const legalLinks = [
   { href: "/mentions-legales", label: "Mentions légales" },

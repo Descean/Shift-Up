@@ -8,6 +8,7 @@ import { signOut } from "next-auth/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import Cloche from "@/components/dashboard/Cloche";
+import { liensVisibles } from "@/lib/surface";
 
 type NavItem = { href: string; icon: string; label: string; badge?: string };
 
@@ -125,8 +126,8 @@ export default function DashboardSidebar({ role }: { role: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname  = usePathname();
   const badges    = useBadges();
-  const navItems    = navByRole[role]    || navByRole["CLIENT"];
-  const mobileItems = mobileTabsByRole[role] || mobileTabsByRole["CLIENT"];
+  const navItems    = liensVisibles(navByRole[role]    || navByRole["CLIENT"]);
+  const mobileItems = liensVisibles(mobileTabsByRole[role] || mobileTabsByRole["CLIENT"]);
 
   // Résout un badge: clé dynamique → valeur numérique, ou valeur littérale
   function resolveBadge(badge?: string): string | undefined {
