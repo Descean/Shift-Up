@@ -87,7 +87,7 @@ export default function FicheEquipe({ id }: { id: string }) {
   ];
   const etablirDevis = <EtablirDevis d={d} direction={direction} valeur={devisEnCours} onChange={setBrouillon} onEnvoye={() => { setRefaireDevis(false); setBrouillon(null); apres(); }} post={post} />;
   const checklist = (enProduction || d.etat === "termine" || d.etat === "solde") && d.etapes.length > 0
-    ? <Checklist d={d} actif={!!enProduction && d.etat !== "pause"} post={post} apres={apres} />
+    ? <Checklist d={d} actif={!!enProduction && d.etat !== "pause"} retrait={d.etat !== "termine"} post={post} apres={apres} />
     : null;
 
   return (
@@ -318,7 +318,7 @@ function EtablirDevis({ d, direction, valeur, onChange, onEnvoye, post }: {
   );
 }
 
-function Checklist({ d, actif, post, apres }: { d: Dossier; actif: boolean; post: Post; apres: () => void }) {
+function Checklist({ d, actif, retrait, post, apres }: { d: Dossier; actif: boolean; retrait: boolean; post: Post; apres: () => void }) {
   const [occupe, setOccupe] = useState<string | null>(null);
   const champ = useRef<HTMLInputElement>(null);
   const cible = useRef<string | null>(null);
@@ -359,6 +359,19 @@ function Checklist({ d, actif, post, apres }: { d: Dossier; actif: boolean; post
     } catch (e) { toast.error((e as Error).message || "Dépôt impossible.", { id: t }); }
   }
 
+  // Suppression d'un livrable déposé par erreur : premier clic pour armer, second pour confirmer
+  const [aSupprimer, setASupprimer] = useState<string | null>(null);
+  async function supprimer(l: Livrable) {
+    if (aSupprimer !== l.id) { setASupprimer(l.id); setTimeout(() => setASupprimer((v) => (v === l.id ? null : v)), 4000); return; }
+    setASupprimer(null);
+    const t = toast.loading("Suppression…");
+    const r = await fetch(`/api/admin/prestations/${d.id}/livrable`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ livrableId: l.id }) });
+    const x = await r.json().catch(() => ({}));
+    if (!r.ok) { toast.error(x.error ?? "Suppression impossible.", { id: t }); return; }
+    toast.success(`« ${l.titre} » retiré.`, { id: t });
+    apres();
+  }
+
   return (
     <Carte titre="Checklist de Montage" sousTitre="Validez chaque étape rigoureusement.">
       <input ref={champ} type="file" multiple className="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.zip,.jpg,.jpeg,.png" onChange={(e) => { void deposer(e.target.files); e.target.value = ""; }} />
@@ -380,11 +393,19 @@ function Checklist({ d, actif, post, apres }: { d: Dossier; actif: boolean; post
               {(e.livrables.length > 0 || actif) && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {e.livrables.map((l) => (
-                    <a key={l.id} href={l.url ?? "#"} target="_blank" rel="noreferrer" title={l.observation ? `Observation du client : ${l.observation}` : l.vu ? "Lu par le client" : "Pas encore lu"}
-                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-su-lavande bg-white px-2.5 py-1 text-[11px] text-su-nuit hover:border-su-bleu">
-                      <i className={`fas fa-file-lines ${l.vu ? "text-emerald-600" : "text-su-bleu"}`} /><span className="truncate">{l.titre}</span>
-                      {l.observation && <i className="fas fa-comment-dots text-orange-500" />}
-                    </a>
+                    <span key={l.id} className={`inline-flex max-w-full items-center rounded-full border bg-white text-[11px] text-su-nuit ${aSupprimer === l.id ? "border-red-300" : "border-su-lavande hover:border-su-bleu"}`}>
+                      <a href={l.url ?? "#"} target="_blank" rel="noreferrer" title={l.observation ? `Observation du client : ${l.observation}` : l.vu ? "Lu par le client" : "Pas encore lu"}
+                        className="inline-flex max-w-full items-center gap-1.5 py-1 pl-2.5 pr-1">
+                        <i className={`fas fa-file-lines ${l.vu ? "text-emerald-600" : "text-su-bleu"}`} /><span className="truncate">{l.titre}</span>
+                        {l.observation && <i className="fas fa-comment-dots text-orange-500" />}
+                      </a>
+                      {retrait && (
+                        <button type="button" onClick={() => void supprimer(l)} title={aSupprimer === l.id ? "Cliquer encore pour confirmer la suppression" : "Retirer ce livrable"}
+                          className={`py-1 pl-1 pr-2 ${aSupprimer === l.id ? "font-semibold text-red-600" : "text-gray-400 hover:text-red-600"}`}>
+                          {aSupprimer === l.id ? "Confirmer ?" : <i className="fas fa-xmark" />}
+                        </button>
+                      )}
+                    </span>
                   ))}
                   <button type="button" onClick={() => { cible.current = e.id; champ.current?.click(); }} className="text-[11px] font-semibold text-su-bleu hover:underline">
                     <i className="fas fa-upload mr-1" />Déposer un livrable
