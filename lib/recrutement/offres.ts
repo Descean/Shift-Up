@@ -46,7 +46,55 @@ const AUTRES_COM = [
 ];
 const COM = { contexte: CONTEXTE_COM, priseDePoste: "Mission de 13 semaines à Cotonou", libelleProjets: "Nombre de projets similaires", dateLimite: DATE_LIMITE_COM, active: true };
 
+/* ── Mission refonte de site web institutionnel (décembre 2026) ── */
+const DATE_LIMITE_WEB = "2026-12-09T12:00:00+01:00";
+const CONTEXTE_WEB =
+  "SHIFT UP recrute, pour le compte d'une entreprise cliente du numérique, une équipe d'experts pour la refonte complète du site web institutionnel d'une institution publique à Cotonou : conception, développement, design des interfaces et sécurisation de la plateforme.";
+const AUTRES_WEB = [
+  "Disponibilité pour une mission de 6 mois à Cotonou, dès la notification du marché",
+  "Exclusivité : ne pas figurer dans l'équipe d'un autre candidat pour la même mission",
+  "Si votre candidature est retenue : diplôme en copie légalisée et attestations originales ou en copies légalisées",
+];
+const WEB = { contexte: CONTEXTE_WEB, priseDePoste: "Mission de 6 mois à Cotonou", libelleProjets: "Nombre de missions similaires", dateLimite: DATE_LIMITE_WEB, active: true };
+
 export const OFFRES: OffreEmploi[] = [
+  {
+    code: "CPW", slug: "cpw", titre: "Chef de projet web", famille: "Numérique",
+    mission: "Piloter la refonte complète d'un site web institutionnel : cadrage, planning, coordination de l'équipe (développement, design, sécurité), validations avec le client, recette et mise en ligne.",
+    diplome: "BAC+5 au moins en informatique, systèmes d'information ou gestion de projets informatiques",
+    experience: "5 ans d'expérience minimum en conduite de projets informatiques ou de projets de conception et de refonte de plateformes web",
+    experienceSpecifique: "Avoir participé, depuis 2023, à au moins 2 projets de conception, de développement ou de refonte de sites ou de plateformes web d'un montant d'au moins 19 millions F CFA HT chacun (attestations précisant le client et le montant)",
+    autres: AUTRES_WEB, exempleDiplome: "Ex. Master en systèmes d'information", ...WEB,
+    libelleProjets: "Nombre de projets web d'au moins 19 M F CFA HT",
+    aidePieces: { ATTESTATIONS: "Attestations de travail, de bonne fin ou de service fait pour chaque projet web cité, avec le nom du client et le montant du marché (plusieurs fichiers possibles)" },
+  },
+  {
+    code: "FS", slug: "fs", titre: "Développeur full stack", famille: "Numérique",
+    mission: "Concevoir, développer et intégrer le nouveau site institutionnel et sa base de données : architecture, gabarits, fonctionnalités, interfaces d'administration, migration des contenus et maintenance.",
+    diplome: "BAC+3 au moins en informatique, génie logiciel ou développement d'applications",
+    experience: "5 ans d'expérience minimum en conception, développement, intégration et maintenance d'applications web et de bases de données",
+    experienceSpecifique: "Avoir réalisé au moins 2 missions similaires (applications ou sites web avec base de données), justifiées par des attestations de bonne fin, de participation ou de service fait",
+    autres: AUTRES_WEB, exempleDiplome: "Ex. Licence en génie logiciel", ...WEB,
+    aidePieces: { AUTRES: "Liens des sites ou applications réalisés, certificats, références" },
+  },
+  {
+    code: "UX", slug: "ux", titre: "Designer UX/UI", famille: "Création",
+    mission: "Concevoir l'expérience et les interfaces du nouveau site, sur ordinateur et sur mobile : parcours utilisateurs, maquettes, prototypes, système de composants et tests d'ergonomie.",
+    diplome: "BAC+3 au moins en design numérique, design graphique, multimédia ou ergonomie des interfaces",
+    experience: "3 ans d'expérience minimum en conception d'interfaces web et mobiles, en ergonomie et en expérience utilisateur (UX/UI)",
+    experienceSpecifique: "Avoir réalisé au moins 2 missions similaires de conception d'interfaces web ou mobiles, justifiées par des attestations de bonne fin, de participation ou de service fait",
+    autres: AUTRES_WEB, exempleDiplome: "Ex. Licence en design numérique", ...WEB,
+    piecesObligatoires: ["AUTRES"], aidePieces: { AUTRES: "Portfolio d'interfaces web ou mobiles (PDF ou liens) obligatoire ; certificats, références" },
+  },
+  {
+    code: "SW", slug: "sw", titre: "Spécialiste en sécurité web", famille: "Numérique",
+    mission: "Sécuriser la nouvelle plateforme : audit de sécurité, tests de vulnérabilité, durcissement de l'hébergement et des accès, mise en œuvre des mesures de protection et plan de sauvegarde.",
+    diplome: "BAC+3 au moins en cybersécurité, sécurité des systèmes d'information ou réseaux et systèmes informatiques",
+    experience: "3 ans d'expérience minimum en sécurisation d'applications web, audits de sécurité et tests de vulnérabilité",
+    experienceSpecifique: "Avoir réalisé au moins 2 missions similaires (audit, tests d'intrusion ou sécurisation de plateformes web), justifiées par des attestations de bonne fin, de participation ou de service fait",
+    autres: AUTRES_WEB, exempleDiplome: "Ex. Licence en sécurité des systèmes d'information", ...WEB,
+    aidePieces: { AUTRES: "Certifications (CEH, CompTIA Security+, ISO 27001…), rapports anonymisés, références" },
+  },
   {
     code: "DT", slug: "dt", titre: "Directeur des travaux", famille: "Ingénieur",
     mission: "Diriger l'exécution de chantiers de pistes rurales et d'ouvrages en béton armé : organisation des équipes et du matériel, délais, qualité, sécurité, relation avec la mission de contrôle.",
