@@ -50,6 +50,20 @@ export async function confirmerInscription(id: string) {
   return ins;
 }
 
+/**
+ * Événement FedaPay reçu par un webhook : confirme l'inscription liée à la transaction, s'il y en a une.
+ * « inconnue » : la transaction ne concerne pas une formation ; « indisponible » : FedaPay doit réessayer.
+ */
+export async function confirmerParTransaction(id: string): Promise<"inconnue" | "traitee" | "indisponible"> {
+  const ins = await prisma.formationInscription.findFirst({ where: { transactionRef: id } });
+  if (!ins) return "inconnue";
+  if (ins.status === "PAIEMENT_CONFIRME") return "traitee";
+  const tx = await transactionFedaPay(id);
+  if (!tx) return "indisponible";
+  if (tx.status === "approved" && tx.amount >= ins.montantPaye) await confirmerInscription(ins.id);
+  return "traitee";
+}
+
 async function notifierInscrit(ins: InscriptionComplete, avecEquipe: boolean) {
   const f = ins.formation;
   const session = await lireSession(f.slug);

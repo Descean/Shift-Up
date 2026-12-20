@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import { confirmerInscription, signatureFedaPayValide, transactionFedaPay } from "@/lib/formations-serveur";
+import { confirmerParTransaction, signatureFedaPayValide } from "@/lib/formations-serveur";
 
 /**
  * POST /api/webhooks/fedapay — webhook serveur à serveur de FedaPay (inscriptions aux formations).
- * À déclarer chez FedaPay : URL = https://www.shiftup.bj/api/webhooks/fedapay ;
- * la clé du webhook va dans FEDAPAY_WEBHOOK_SECRET (Vercel).
+ * L'adresse principale, /api/payments/webhook/fedapay, traite aussi les formations :
+ * il n'y a pas besoin de déclarer les deux chez FedaPay.
  * Il confirme l'inscription même si le participant ferme son navigateur après avoir payé.
  */
 export async function POST(req: NextRequest) {
@@ -26,11 +25,7 @@ export async function POST(req: NextRequest) {
   if (evt.name !== "transaction.approved" || !id) return NextResponse.json({ received: true });
 
   try {
-    const ins = await prisma.formationInscription.findFirst({ where: { transactionRef: id, status: { not: "PAIEMENT_CONFIRME" } } });
-    if (!ins) return NextResponse.json({ received: true });
-    const tx = await transactionFedaPay(id);
-    if (!tx) return NextResponse.json({ error: "Vérification impossible." }, { status: 503 }); // FedaPay réessaiera
-    if (tx.status === "approved" && tx.amount >= ins.montantPaye) await confirmerInscription(ins.id);
+    if ((await confirmerParTransaction(id)) === "indisponible") return NextResponse.json({ error: "Vérification impossible." }, { status: 503 }); // FedaPay réessaiera
     return NextResponse.json({ received: true });
   } catch (e) {
     console.error("Webhook FedaPay formations:", e);

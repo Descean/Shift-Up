@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHmac } from "crypto";
 import prisma from "@/lib/prisma";
 import { confirmerPaiement } from "@/lib/prestations";
+import { confirmerParTransaction, signatureFedaPayValide } from "@/lib/formations-serveur";
 import type { Payment, Prestation } from "@prisma/client";
 
 /**
- * Webhooks FedaPay pour les paiements de prestations.
+ * Webhooks FedaPay pour les paiements de prestations et les inscriptions aux formations.
  *
  * Sécurité : on NE fait JAMAIS confiance à un statut fourni par le client
  * (paramètres d'URL du GET) ou par le corps du POST — la confirmation d'un
@@ -117,8 +117,8 @@ export async function POST(req: NextRequest) {
         console.error("FedaPay webhook POST: signature manquante — requête rejetée");
         return NextResponse.json({ error: "Missing signature" }, { status: 401 });
       }
-      const expectedSig = createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
-      if (expectedSig !== signature) {
+      // Format FedaPay : « t=<horodatage>,s=<hmac> », calculé sur « horodatage.corps »
+      if (!signatureFedaPayValide(rawBody, signature, webhookSecret)) {
         console.error("FedaPay webhook POST: signature invalide — requête rejetée");
         return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
       }
@@ -138,6 +138,9 @@ export async function POST(req: NextRequest) {
     });
 
     if (!payment) {
+      const formation = await confirmerParTransaction(String(entity.id));
+      if (formation === "indisponible") return NextResponse.json({ error: "Vérification impossible." }, { status: 503 });
+      if (formation === "traitee") return NextResponse.json({ received: true });
       console.error("FedaPay webhook POST: paiement introuvable pour entity.id =", entity.id);
       // 200 pour éviter que FedaPay ne réessaie indéfiniment un événement qui ne nous concerne pas
       return NextResponse.json({ received: true, warning: "Payment not found" });

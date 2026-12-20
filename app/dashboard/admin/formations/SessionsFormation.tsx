@@ -28,7 +28,7 @@ const MODELE_2027: Brouillon = {
   seances: [
     { jour: "2026-12-29", debut: "19:00", fin: "21:00", titre: "Lire le dossier d'appel d'offres et réunir les pièces" },
     { jour: "2026-12-30", debut: "19:00", fin: "21:00", titre: "Monter l'offre technique et construire l'offre financière" },
-    { jour: "2027-01-16", debut: "19:00", fin: "21:00", titre: "Contrôler, déposer, et vendre ce service via shiftup.bj" },
+    { jour: "2027-01-09", debut: "19:00", fin: "21:00", titre: "Contrôler, déposer, et vendre ce service via shiftup.bj" },
   ],
 };
 const VIDE: Brouillon = { ...MODELE_2027, slug: "", titre: "", description: "", prix: "", places: "50", clotureJour: "", clotureHeure: "23:59", seances: [{ jour: "", debut: "19:00", fin: "21:00", titre: "" }] };

@@ -74,6 +74,7 @@ const FORMATION_RICH_CONTENT: Record<string, {
     ],
     inclusText: "supports de cours",
     certificat: false,
+    ogImage: { url: "/images/formations/montage-dossiers-2027.png", width: 1200, height: 630 },
     attentes: [
       { value: "Apprendre un nouveau métier et gagner un revenu", sub: "Je veux monter des dossiers pour des entreprises" },
       { value: "Monter moi-même les dossiers de mon entreprise", sub: "Je soumissionne ou je veux commencer" },

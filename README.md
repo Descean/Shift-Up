@@ -172,8 +172,10 @@ https://shiftup.bj/api/payments/webhook/stripe
 
 Configurer dans le dashboard FedaPay :
 ```
-https://shiftup.bj/api/payments/webhook/fedapay
+https://www.shiftup.bj/api/payments/webhook/fedapay
 ```
+
+Cette adresse traite les prestations et les inscriptions aux formations.
 
 ---
 

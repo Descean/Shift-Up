@@ -557,6 +557,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
                     <p className="text-sm text-gray-500 mt-1">
                       Inclus : {formation.seances?.length ? `${formation.seances.length} séance${formation.seances.length > 1 ? "s" : ""} en direct` : `formation ${formation.dureeJours ?? 3} jours`}, {formation.inclusText ?? "supports PDF, accès outils IA"}
                       {formation.certificat !== false && <>, <strong className="text-primary">certificat professionnel Shift Up</strong></>}.
+                      {formation.certificat === false && " Formation pratique, non certifiante."}
                     </p>
                   </div>
                 </div>
