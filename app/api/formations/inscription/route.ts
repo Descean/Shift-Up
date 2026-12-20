@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
+import { finInscriptions } from "@/lib/formations";
+import { lireSession } from "@/lib/formations-serveur";
 
 // trim AVANT min() : rejette les champs composés uniquement d'espaces
 // .max() → .transform(trim) → .pipe(min) garantit l'ordre correct des validations
@@ -16,8 +18,9 @@ const schema = z.object({
   email: z.string().email("Email invalide").transform((s) => s.trim().toLowerCase()),
   telephone: z.string().max(30).transform((s) => s.trim()).pipe(z.string().min(6, "Téléphone requis")),
   ville: z.string().min(1),
-  structure: t(2, 120, "Structure requise"),
-  poste: t(2, 120, "Poste requis"),
+  // Facultatifs : une personne qui se forme à un nouveau métier n'a pas toujours de structure
+  structure: z.string().max(120).transform((s) => s.trim() || "Particulier").default("Particulier"),
+  poste: z.string().max(120).transform((s) => s.trim() || "Non précisé").default("Non précisé"),
   secteur: z.string().min(1),
   attente: z.string().min(1),
   detail: z.string().max(1000).transform((s) => s.trim()).optional(),
@@ -47,9 +50,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const data = schema.parse(body);
+    const { captchaToken, ...data } = schema.parse(body);
 
-    if (!(await verifyCaptcha(data.captchaToken))) {
+    if (!(await verifyCaptcha(captchaToken))) {
       return NextResponse.json({ error: "Vérification captcha échouée." }, { status: 403 });
     }
 
@@ -62,9 +65,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Formation introuvable." }, { status: 404 });
     }
 
-    // Session commencée ou terminée : plus d'inscription ni de paiement
-    if (formation.dateDebut.getTime() <= Date.now()) {
-      return NextResponse.json({ error: "Cette session a déjà commencé : les inscriptions sont closes." }, { status: 410 });
+    // Clôture passée ou session commencée : plus d'inscription ni de paiement
+    if (finInscriptions(formation.dateDebut, await lireSession(formation.slug)) <= Date.now()) {
+      return NextResponse.json({ error: "Les inscriptions à cette session sont closes." }, { status: 410 });
+    }
+    if (data.typeInscription === "ACOMPTE" && formation.prixFCFA <= ACOMPTE_MONTANT) {
+      return NextResponse.json({ error: "Cette formation se règle en une seule fois." }, { status: 422 });
     }
 
     if (formation.placesMax - formation._count.inscriptions <= 0) {

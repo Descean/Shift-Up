@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { cleSession, schemaSession } from "@/lib/formations";
+import { envoyerLienAuxInscrits, lireSession } from "@/lib/formations-serveur";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
@@ -42,8 +45,56 @@ export async function GET(req: NextRequest) {
       include: { formation: { select: { titre: true, slug: true, prixFCFA: true } } },
     }),
     prisma.formationInscription.count({ where }),
-    prisma.formation.findMany({ select: { slug: true, titre: true }, orderBy: { createdAt: "desc" } }),
+    prisma.formation.findMany({
+      orderBy: { dateDebut: "desc" },
+      include: { _count: { select: { inscriptions: { where: { status: "PAIEMENT_CONFIRME" } } } } },
+    }),
   ]);
 
-  return NextResponse.json({ inscriptions, total, formations });
+  const sessions = await Promise.all(formations.map(async ({ _count, ...f }) => ({ ...f, inscrits: _count.inscriptions, session: await lireSession(f.slug) })));
+  return NextResponse.json({ inscriptions, total, formations: sessions });
+}
+
+const schemaFormation = z.object({
+  action: z.literal("enregistrer"),
+  slug: z.string().trim().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Adresse : minuscules, chiffres et tirets uniquement").max(80),
+  titre: z.string().trim().min(3).max(160),
+  description: z.string().trim().max(400).default(""),
+  lieu: z.string().trim().min(2).max(120),
+  prixFCFA: z.number().int().min(100).max(5_000_000),
+  placesMax: z.number().int().min(1).max(5000),
+  isActive: z.boolean().default(true),
+  session: schemaSession,
+}).superRefine((f, ctx) => {
+  f.session.seances.forEach((s, i) => {
+    if (s.fin <= s.debut) ctx.addIssue({ code: "custom", message: `Séance ${i + 1} : la fin doit être après le début.` });
+  });
+});
+const schemaPost = z.union([schemaFormation, z.object({ action: z.literal("envoyer_lien"), slug: z.string().min(1) })]);
+
+/** POST : crée ou met à jour une session, ou envoie le lien de visioconférence aux inscrits payés. */
+export async function POST(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+  const corps = await req.json().catch(() => null);
+  const p = corps?.action === "enregistrer" ? schemaFormation.safeParse(corps) : schemaPost.safeParse(corps);
+  if (!p.success) return NextResponse.json({ error: p.error.issues[0]?.message ?? "Données invalides." }, { status: 422 });
+
+  try {
+    if (p.data.action === "envoyer_lien") {
+      const r = await envoyerLienAuxInscrits(p.data.slug);
+      return NextResponse.json(r, { status: "erreur" in r ? 409 : 200 });
+    }
+    const { slug, session, titre, description, lieu, prixFCFA, placesMax, isActive } = p.data;
+    const seances = [...session.seances].sort((a, b) => a.debut.localeCompare(b.debut));
+    const donnees = { titre, description, lieu, prixFCFA, placesMax, isActive, dateDebut: new Date(seances[0].debut), dateFin: new Date(seances[seances.length - 1].fin) };
+    const valeur = { ...session, seances };
+    await prisma.$transaction([
+      prisma.formation.upsert({ where: { slug }, update: donnees, create: { slug, ...donnees } }),
+      prisma.reglage.upsert({ where: { cle: cleSession(slug) }, update: { valeur }, create: { cle: cleSession(slug), valeur } }),
+    ]);
+    return NextResponse.json({ success: true, slug });
+  } catch (e) {
+    console.error("POST /api/admin/formations", e);
+    return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
+  }
 }

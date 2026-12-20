@@ -52,6 +52,13 @@ export interface FormationProps {
   succes?: boolean;
   reference?: string;
   echec?: boolean;
+  attente?: boolean; // paiement pas encore validé par l'opérateur
+  commencee?: boolean;
+  enLigne?: boolean;
+  seances?: { date: string; titre: string }[];
+  cloture?: string;
+  certificat?: boolean;
+  attentes?: { value: string; sub: string }[];
 }
 
 // Convertit un numéro local béninois ("01 40 80 91 08") en lien wa.me
@@ -71,8 +78,8 @@ const schema = z.object({
   email:    z.string().email("Email invalide"),
   telephone: z.string().max(30).transform((s) => s.trim()).pipe(z.string().min(6, "Téléphone requis")),
   ville:    z.string().min(1, "Ville requise"),
-  structure: t(2, 120, "Structure requise (2 caractères min)"),
-  poste:    t(2, 120, "Poste requis (2 caractères min)"),
+  structure: z.string().max(120).transform((s) => s.trim()).optional(),
+  poste:    z.string().max(120).transform((s) => s.trim()).optional(),
   secteur:  z.string().min(1, "Secteur requis"),
   attente:  z.string().min(1, "Sélectionnez votre attente"),
   detail:   z.string().max(1000).transform((s) => s.trim()).optional(),
@@ -119,6 +126,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
   const effectiveTerminee = selectedSession?.terminee ?? formation.terminee ?? false;
 
   const ACOMPTE = 15_000;
+  const acomptePossible = effectivePrix > ACOMPTE;
   const montantAPayer  = typeInscription === "ACOMPTE" ? ACOMPTE : effectivePrix;
   const soldeRestant   = typeInscription === "ACOMPTE" ? effectivePrix - ACOMPTE : 0;
 
@@ -155,20 +163,20 @@ export default function FormationForm({ formation }: { formation: FormationProps
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
               <div className="bg-white rounded-2xl shadow-card overflow-hidden mb-6">
                 <div className="bg-gradient-to-r from-accent to-secondary p-5 text-center">
-                  <p className="text-xs font-bold tracking-widest text-white/70 uppercase mb-1">Billet d'entrée officiel</p>
+                  <p className="text-xs font-bold tracking-widest text-white/70 uppercase mb-1">{formation.enLigne ? "Formation en ligne" : "Billet d'entrée officiel"}</p>
                   <p className="font-syne font-black text-xl text-white">{formation.titre}</p>
                 </div>
                 <div className="p-6">
                   <div className="bg-secondary/10 border-2 border-secondary/30 rounded-xl p-4 text-center mb-6">
-                    <p className="text-xs font-bold tracking-widest text-secondary uppercase mb-1">Numéro de billet</p>
+                    <p className="text-xs font-bold tracking-widest text-secondary uppercase mb-1">{formation.enLigne ? "Numéro d'inscription" : "Numéro de billet"}</p>
                     <p className="font-mono font-black text-2xl text-primary tracking-widest">{formation.reference}</p>
-                    <p className="text-xs text-gray-400 mt-1">Présentez cet email à l'accueil le jour J</p>
+                    <p className="text-xs text-gray-400 mt-1">{formation.enLigne ? "À rappeler dans vos échanges avec SHIFT UP" : "Présentez cet email à l'accueil le jour J"}</p>
                   </div>
                   <dl className="space-y-3">
                     {[
                       ["Formation", formation.titre],
                       ["Dates", `${formation.dateDebut} → ${formation.dateFin}`],
-                      ["Lieu", `${formation.lieu} (détails à J-3)`],
+                      ["Lieu", formation.enLigne ? formation.lieu : `${formation.lieu} (détails à J-3)`],
                       ["Montant payé", `${formation.prixFCFA.toLocaleString("fr-FR")} FCFA`],
                     ].map(([label, value]) => (
                       <div key={label} className="flex justify-between text-sm border-b border-gray-100 pb-2 last:border-0">
@@ -182,11 +190,15 @@ export default function FormationForm({ formation }: { formation: FormationProps
 
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
                 <p className="text-xs font-bold uppercase tracking-wider text-amber-700 mb-3">Prochaines étapes</p>
-                {[
+                {(formation.enLigne ? [
+                  ["1", "Vérifiez votre boîte e-mail, y compris les indésirables : la confirmation vous a été envoyée"],
+                  ["2", "Le lien de la visioconférence arrive par e-mail et sur WhatsApp"],
+                  ["3", "Connectez-vous quelques minutes avant le début de chaque séance"],
+                ] : [
                   ["1", "Vérifiez votre email — votre billet vous a été envoyé"],
                   ["2", "Conservez le billet : il est votre passe d'entrée le jour J"],
                   ["3", "Le lieu exact sera communiqué 3 jours avant la formation"],
-                ].map(([n, text]) => (
+                ]).map(([n, text]) => (
                   <div key={n} className="flex gap-3 items-start text-sm text-amber-800 mb-2 last:mb-0">
                     <span className="w-6 h-6 bg-amber-200 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">{n}</span>
                     <span>{text}</span>
@@ -200,7 +212,6 @@ export default function FormationForm({ formation }: { formation: FormationProps
     );
   }
 
-  // (banner echec supprimé — l'utilisateur recommence simplement)
 
   // ── Formulaire ─────────────────────────────────────────────────────────────
   const onSubmit = async (data: FormData) => {
@@ -259,7 +270,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
               </Chip>
               {effectiveTerminee && (
                 <Chip icon="fas fa-calendar-xmark" color="white">
-                  <strong className="text-white">Session terminée</strong>
+                  <strong className="text-white">{formation.commencee === false ? "Inscriptions closes" : "Session terminée"}</strong>
                 </Chip>
               )}
               {!effectiveTerminee && effectivePlaces > 0 && effectivePlaces <= 8 && (
@@ -354,11 +365,36 @@ export default function FormationForm({ formation }: { formation: FormationProps
             <i className="fab fa-whatsapp text-2xl" />
           </a>
 
+          {(formation.attente || formation.echec) && (
+            <div className="bg-white border border-gray-300 rounded-2xl p-5 mb-6 text-sm text-gray-700 leading-relaxed" role="status">
+              {formation.attente ? (
+                <>Votre paiement est en cours de validation par l&apos;opérateur{formation.reference ? ` (réf. ${formation.reference})` : ""}. Ne payez pas une deuxième fois : la confirmation vous sera envoyée par e-mail dès qu&apos;il est validé.</>
+              ) : (
+                <>Le paiement n&apos;a pas abouti et votre place n&apos;est pas encore réservée. Vous pouvez recommencer ci-dessous ou nous écrire sur WhatsApp.</>
+              )}
+            </div>
+          )}
+
+          {formation.seances?.length ? (
+            <div className="bg-white border border-gray-100 rounded-2xl p-5 sm:p-6 mb-4 shadow-card">
+              <h2 className="font-syne font-bold text-primary text-lg mb-3">Les séances</h2>
+              <ol className="space-y-3">
+                {formation.seances.map((s, i) => (
+                  <li key={i} className="flex gap-3 text-sm">
+                    <span className="w-7 h-7 bg-accent text-white rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0">{i + 1}</span>
+                    <span><strong className="text-primary block first-letter:uppercase">{s.date}</strong>{s.titre && <span className="text-gray-600">{s.titre}</span>}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-xs text-gray-500 mt-4">Heure du Bénin.{formation.cloture ? ` Inscriptions ouvertes jusqu'au ${formation.cloture}.` : ""}</p>
+            </div>
+          ) : null}
+
           {effectiveTerminee && (
             <div className="bg-white border border-gray-200 rounded-2xl p-6 mb-6" role="status">
-              <p className="font-syne font-bold text-primary text-lg mb-1">Session terminée — inscriptions closes</p>
+              <p className="font-syne font-bold text-primary text-lg mb-1">{formation.commencee === false ? "Inscriptions closes" : "Session terminée — inscriptions closes"}</p>
               <p className="text-sm text-gray-600 leading-relaxed mb-4">
-                Cette session a eu lieu du {effectiveDebut} au {effectiveFin}. Laissez-nous vos coordonnées pour être prévenu(e) de la prochaine.
+                {formation.commencee === false ? "Les inscriptions à cette session sont terminées." : `Cette session a eu lieu du ${effectiveDebut} au ${effectiveFin}.`} Laissez-nous vos coordonnées pour être prévenu(e) de la prochaine.
               </p>
               <div className="flex flex-wrap gap-3">
                 <a href={waLink(formation.whatsapp)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-accent">
@@ -392,7 +428,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
                   <input {...register("nom")} placeholder="Votre nom" className={inputCls(!!errors.nom)} />
                 </Field>
               </div>
-              <Field label="Adresse e-mail" error={errors.email?.message} required hint="Votre billet d'entrée et la confirmation de paiement seront envoyés à cette adresse. Vérifiez qu'elle est correcte et active.">
+              <Field label="Adresse e-mail" error={errors.email?.message} required hint={formation.enLigne ? "La confirmation et le lien de la visioconférence seront envoyés à cette adresse. Vérifiez-la bien." : "Votre billet d'entrée et la confirmation de paiement seront envoyés à cette adresse. Vérifiez qu'elle est correcte et active."}>
                 <input type="email" {...register("email")} placeholder="votre@email.com" className={inputCls(!!errors.email)} />
               </Field>
               <Field label="Numéro WhatsApp / Téléphone" error={errors.telephone?.message} required hint="Nous vous enverrons les informations pratiques sur ce numéro.">
@@ -408,10 +444,10 @@ export default function FormationForm({ formation }: { formation: FormationProps
 
             {/* Bloc 2 */}
             <Card num="2" title="Votre structure & activité">
-              <Field label="Nom de votre structure / entreprise" error={errors.structure?.message} required>
+              <Field label="Nom de votre structure / entreprise" error={errors.structure?.message} hint="Optionnel : laissez vide si vous vous inscrivez à titre personnel">
                 <input {...register("structure")} placeholder="Cabinet, entreprise, ONG, administration..." className={inputCls(!!errors.structure)} />
               </Field>
-              <Field label="Votre poste / fonction" error={errors.poste?.message} required>
+              <Field label="Votre poste / fonction" error={errors.poste?.message} hint="Optionnel">
                 <input {...register("poste")} placeholder="Ex : Directeur, Chef de projet, Consultant..." className={inputCls(!!errors.poste)} />
               </Field>
               <Field label="Secteur d'activité" error={errors.secteur?.message} required>
@@ -426,7 +462,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
             <Card num="3" title="Vos attentes & comment vous nous avez trouvés">
               <Field label="Qu'attendez-vous principalement de cette formation ?" error={errors.attente?.message} required hint="Cela nous permet d'adapter les exercices pratiques à votre réalité.">
                 <div className="space-y-2 mt-1">
-                  {ATTENTES.map((a) => (
+                  {(formation.attentes ?? ATTENTES).map((a) => (
                     <RadioOpt key={a.value} label={a.value} sub={a.sub}
                       checked={watchedAttente === a.value}
                       onChange={() => setValue("attente", a.value, { shouldValidate: true })} />
@@ -449,8 +485,9 @@ export default function FormationForm({ formation }: { formation: FormationProps
             {/* Bloc 4 */}
             <Card num="4" title="Paiement & confirmation">
 
-              {/* Sélecteur : paiement complet vs acompte */}
+              {/* Sélecteur : paiement complet vs acompte (si le prix dépasse l'acompte) */}
               <div>
+                {acomptePossible && (<>
                 <p className="text-xs font-bold uppercase tracking-widest text-accent mb-2 flex items-center gap-2">
                   <i className="fas fa-wallet" /> Mode de règlement
                 </p>
@@ -505,6 +542,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
                     </p>
                   </button>
                 </div>
+                </>)}
 
                 {/* Récap montant */}
                 <div className={`rounded-xl p-4 flex gap-4 mb-1 ${typeInscription === "ACOMPTE" ? "bg-secondary/5 border border-secondary/20" : "bg-gradient-to-r from-accent/10 to-secondary/10 border border-accent/20"}`}>
@@ -517,8 +555,8 @@ export default function FormationForm({ formation }: { formation: FormationProps
                       </span>
                     </p>
                     <p className="text-sm text-gray-500 mt-1">
-                      Inclus : formation {formation.dureeJours ?? 3} jours, {formation.inclusText ?? "supports PDF, accès outils IA"},{" "}
-                      <strong className="text-primary">certificat professionnel Shift Up</strong>.
+                      Inclus : {formation.seances?.length ? `${formation.seances.length} séance${formation.seances.length > 1 ? "s" : ""} en direct` : `formation ${formation.dureeJours ?? 3} jours`}, {formation.inclusText ?? "supports PDF, accès outils IA"}
+                      {formation.certificat !== false && <>, <strong className="text-primary">certificat professionnel Shift Up</strong></>}.
                     </p>
                   </div>
                 </div>
@@ -582,7 +620,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
                 )}
               </button>
               <p className="text-center text-xs text-gray-400 mt-3">
-                Paiement sécurisé via FedaPay (MTN MoMo, Moov, Wave) · Billet envoyé immédiatement par email
+                Paiement sécurisé via FedaPay (MTN MoMo, Moov, Wave) · Confirmation envoyée par e-mail dès le paiement validé
               </p>
             </div>
 

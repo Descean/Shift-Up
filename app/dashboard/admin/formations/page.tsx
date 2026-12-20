@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import SessionsFormation, { type FormationAdmin } from "./SessionsFormation";
 
 type Status = "EN_ATTENTE_PAIEMENT" | "PAIEMENT_CONFIRME" | "ANNULEE";
 
@@ -19,13 +20,12 @@ interface Inscription {
   attente: string;
   source: string;
   methodePaiement: string;
+  montantPaye: number;
   status: Status;
   transactionRef: string | null;
   createdAt: string;
   formation: { titre: string; slug: string; prixFCFA: number };
 }
-
-interface FormationFilter { slug: string; titre: string }
 
 const statusLabel: Record<Status, { label: string; cls: string }> = {
   EN_ATTENTE_PAIEMENT: { label: "En attente", cls: "bg-amber-50 text-amber-700 border-amber-200" },
@@ -35,7 +35,7 @@ const statusLabel: Record<Status, { label: string; cls: string }> = {
 
 export default function AdminFormationsPage() {
   const [inscriptions, setInscriptions] = useState<Inscription[]>([]);
-  const [formations, setFormations] = useState<FormationFilter[]>([]);
+  const [formations, setFormations] = useState<FormationAdmin[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -83,7 +83,7 @@ export default function AdminFormationsPage() {
   const pendingCount = inscriptions.filter((i) => i.status === "EN_ATTENTE_PAIEMENT").length;
   const totalRevenu = inscriptions
     .filter((i) => i.status === "PAIEMENT_CONFIRME")
-    .reduce((sum, i) => sum + i.formation.prixFCFA, 0);
+    .reduce((sum, i) => sum + (i.montantPaye || i.formation.prixFCFA), 0);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
@@ -92,6 +92,8 @@ export default function AdminFormationsPage() {
         <h1 className="font-syne font-black text-2xl text-primary mb-1">Formations — Inscriptions</h1>
         <p className="text-sm text-gray-400">Gérez les inscriptions et suivez les paiements</p>
       </div>
+
+      <SessionsFormation formations={formations} onChange={load} />
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
@@ -175,7 +177,7 @@ export default function AdminFormationsPage() {
                     <td className="px-4 py-3 text-gray-600 max-w-[180px] truncate">{ins.formation.titre}</td>
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
                       {ins.methodePaiement}<br />
-                      <span className="text-xs font-semibold text-green-600">{ins.formation.prixFCFA.toLocaleString("fr-FR")} FCFA</span>
+                      <span className="text-xs font-semibold text-green-600">{(ins.montantPaye || ins.formation.prixFCFA).toLocaleString("fr-FR")} FCFA</span>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border ${statusLabel[ins.status].cls}`}>
