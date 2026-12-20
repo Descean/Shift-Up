@@ -22,7 +22,7 @@ export const cleSession = (slug: string) => `formation:${slug}`;
 
 const jour = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: FUSEAU });
 const heure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: FUSEAU });
-const h = (iso: string) => heure.format(new Date(iso)).replace(":", " h ").replace(" h 00", " h");
+const h = (iso: string) => heure.format(new Date(iso)).replace(":", "\u00a0h\u00a0").replace("\u00a0h\u00a000", "\u00a0h");
 
 /** « mardi 29 décembre 2026, de 19 h à 21 h » (heure du Bénin) */
 export const dateSeance = (s: { debut: string; fin: string }) => `${jour.format(new Date(s.debut))}, de ${h(s.debut)} à ${h(s.fin)}`;

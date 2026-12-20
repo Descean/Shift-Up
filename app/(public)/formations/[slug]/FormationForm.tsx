@@ -167,7 +167,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
       <section className="bg-primary pt-28 pb-14 lg:pt-36 lg:pb-20">
         <div className="container-custom max-w-6xl grid lg:grid-cols-[minmax(0,1fr)_420px] gap-10 lg:gap-16 items-start">
           <div className="text-white lg:pt-6">
-            <h1 className="font-syne font-black text-4xl sm:text-5xl leading-[1.1] text-balance">{formation.titre}</h1>
+            <h1 className="font-syne font-black text-[2rem] sm:text-5xl leading-[1.1] text-balance">{formation.titre}</h1>
             {formation.description && <p className="text-white/75 text-lg leading-relaxed mt-5 max-w-xl">{formation.description}</p>}
             <ul className="mt-8 space-y-3 text-white">
               {formation.seances?.length
