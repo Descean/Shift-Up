@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
-import { finInscriptions } from "@/lib/formations";
+import { finInscriptions, NON_PRECISE } from "@/lib/formations";
 import { lireSession } from "@/lib/formations-serveur";
 
 // trim AVANT min() : rejette les champs composés uniquement d'espaces
@@ -11,21 +11,18 @@ import { lireSession } from "@/lib/formations-serveur";
 const t = (min: number, max: number, msg: string) =>
   z.string().max(max).transform((s) => s.trim()).pipe(z.string().min(min, msg));
 
+const facultatif = z.string().max(160).transform((s) => s.trim() || NON_PRECISE).default(NON_PRECISE);
+
 const schema = z.object({
   formationId: z.string().min(1),
   prenom: t(2, 80, "Prénom requis"),
   nom: t(2, 80, "Nom requis"),
   email: z.string().email("Email invalide").transform((s) => s.trim().toLowerCase()),
   telephone: z.string().max(30).transform((s) => s.trim()).pipe(z.string().min(6, "Téléphone requis")),
-  ville: z.string().min(1),
-  // Facultatifs : une personne qui se forme à un nouveau métier n'a pas toujours de structure
-  structure: z.string().max(120).transform((s) => s.trim() || "Particulier").default("Particulier"),
-  poste: z.string().max(120).transform((s) => s.trim() || "Non précisé").default("Non précisé"),
-  secteur: z.string().min(1),
-  attente: z.string().min(1),
+  // Le formulaire ne demande que l'essentiel ; ces colonnes restent remplies pour la base
+  ville: facultatif, structure: facultatif, poste: facultatif, secteur: facultatif, attente: facultatif, source: facultatif,
   detail: z.string().max(1000).transform((s) => s.trim()).optional(),
-  source: z.string().min(1),
-  methodePaiement: z.enum(["MTN Mobile Money", "Moov / Flooz", "Wave", "Virement bancaire"]),
+  methodePaiement: z.string().max(60).default("FedaPay"), // choisi sur la page FedaPay
   typeInscription: z.enum(["COMPLET", "ACOMPTE"]).default("COMPLET"),
   captchaToken: z.string().optional(),
 });

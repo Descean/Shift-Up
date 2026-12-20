@@ -5,6 +5,7 @@
  */
 
 import { Resend } from "resend";
+import { NON_PRECISE } from "@/lib/formations";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 const FROM = process.env.EMAIL_FROM ?? "SHIFT UP <noreply@shiftup.bj>";
@@ -480,8 +481,8 @@ export async function sendFormationInscriptionAdmin({ prenom, nom, email, teleph
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Participant</td><td style="padding:8px 0;font-weight:600;color:#333;">${prenom} ${nom}</td></tr>
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Email</td><td style="padding:8px 0;color:#333;">${email}</td></tr>
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Téléphone</td><td style="padding:8px 0;color:#333;">${telephone}</td></tr>
-      <tr><td style="padding:8px 0;color:#777;font-size:14px;">Structure</td><td style="padding:8px 0;color:#333;">${structure}</td></tr>
-      <tr><td style="padding:8px 0;color:#777;font-size:14px;">Secteur</td><td style="padding:8px 0;color:#333;">${secteur}</td></tr>
+      ${structure === NON_PRECISE ? "" : `<tr><td style="padding:8px 0;color:#777;font-size:14px;">Structure</td><td style="padding:8px 0;color:#333;">${structure}</td></tr>`}
+      ${secteur === NON_PRECISE ? "" : `<tr><td style="padding:8px 0;color:#777;font-size:14px;">Secteur</td><td style="padding:8px 0;color:#333;">${secteur}</td></tr>`}
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Paiement</td><td style="padding:8px 0;font-weight:600;color:#31487A;">${methodePaiement} ✅</td></tr>
     </table>
     ${btn("Voir les inscriptions →", `${APP_URL}/dashboard/admin/formations`)}`;

@@ -14,7 +14,6 @@ const FORMATION_RICH_CONTENT: Record<string, {
   audience?: string[];
   inclusText?: string;
   certificat?: boolean; // false : aucun certificat annoncé
-  attentes?: { value: string; sub: string }[];
   whatsapp?: string; // format local, ex: "01 40 80 91 08" — converti en lien wa.me
   ogImage?: { url: string; width: number; height: number }; // image de l'aperçu de lien (WhatsApp, réseaux sociaux)
 }> = {
@@ -75,11 +74,6 @@ const FORMATION_RICH_CONTENT: Record<string, {
     inclusText: "supports de cours",
     certificat: false,
     ogImage: { url: "/images/formations/montage-dossiers-2027.png", width: 1200, height: 630 },
-    attentes: [
-      { value: "Apprendre un nouveau métier et gagner un revenu", sub: "Je veux monter des dossiers pour des entreprises" },
-      { value: "Monter moi-même les dossiers de mon entreprise", sub: "Je soumissionne ou je veux commencer" },
-      { value: "Améliorer les dossiers que je monte déjà", sub: "J'ai de l'expérience, je veux moins de rejets" },
-    ],
   },
 };
 

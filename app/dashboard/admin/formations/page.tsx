@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { NON_PRECISE } from "@/lib/formations";
 import SessionsFormation, { type FormationAdmin } from "./SessionsFormation";
 
 type Status = "EN_ATTENTE_PAIEMENT" | "PAIEMENT_CONFIRME" | "ANNULEE";
@@ -267,7 +268,7 @@ export default function AdminFormationsPage() {
                     ["Réf. transaction FedaPay", selected.transactionRef ?? "—"],
                     ["Attente", selected.attente],
                     ["Inscrit le", new Date(selected.createdAt).toLocaleString("fr-FR")],
-                  ].map(([k, v]) => (
+                  ].filter(([, v]) => v !== NON_PRECISE).map(([k, v]) => (
                     <div key={k} className="flex gap-2 text-sm border-b border-gray-50 pb-1.5 last:border-0">
                       <dt className="text-gray-400 w-36 flex-shrink-0">{k}</dt>
                       <dd className="font-medium text-primary break-all">{v}</dd>

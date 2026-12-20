@@ -7,6 +7,9 @@ import { z } from "zod";
 
 export const FUSEAU = "Africa/Porto-Novo";
 
+/** Valeur des renseignements que le formulaire ne demande plus. */
+export const NON_PRECISE = "Non précisé";
+
 export const schemaSession = z.object({
   enLigne: z.boolean().default(true),
   seances: z.array(z.object({ debut: z.string().datetime(), fin: z.string().datetime(), titre: z.string().trim().max(160).default("") })).min(1).max(20),
