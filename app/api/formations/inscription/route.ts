@@ -3,11 +3,15 @@ import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
+import { finInscriptions, NON_PRECISE } from "@/lib/formations";
+import { lireSession } from "@/lib/formations-serveur";
 
 // trim AVANT min() : rejette les champs composés uniquement d'espaces
 // .max() → .transform(trim) → .pipe(min) garantit l'ordre correct des validations
 const t = (min: number, max: number, msg: string) =>
   z.string().max(max).transform((s) => s.trim()).pipe(z.string().min(min, msg));
+
+const facultatif = z.string().max(160).transform((s) => s.trim() || NON_PRECISE).default(NON_PRECISE);
 
 const schema = z.object({
   formationId: z.string().min(1),
@@ -15,14 +19,10 @@ const schema = z.object({
   nom: t(2, 80, "Nom requis"),
   email: z.string().email("Email invalide").transform((s) => s.trim().toLowerCase()),
   telephone: z.string().max(30).transform((s) => s.trim()).pipe(z.string().min(6, "Téléphone requis")),
-  ville: z.string().min(1),
-  structure: t(2, 120, "Structure requise"),
-  poste: t(2, 120, "Poste requis"),
-  secteur: z.string().min(1),
-  attente: z.string().min(1),
+  // Le formulaire ne demande que l'essentiel ; ces colonnes restent remplies pour la base
+  ville: facultatif, structure: facultatif, poste: facultatif, secteur: facultatif, attente: facultatif, source: facultatif,
   detail: z.string().max(1000).transform((s) => s.trim()).optional(),
-  source: z.string().min(1),
-  methodePaiement: z.enum(["MTN Mobile Money", "Moov / Flooz", "Wave", "Virement bancaire"]),
+  methodePaiement: z.string().max(60).default("FedaPay"), // choisi sur la page FedaPay
   typeInscription: z.enum(["COMPLET", "ACOMPTE"]).default("COMPLET"),
   captchaToken: z.string().optional(),
 });
@@ -47,9 +47,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const data = schema.parse(body);
+    const { captchaToken, ...data } = schema.parse(body);
 
-    if (!(await verifyCaptcha(data.captchaToken))) {
+    if (!(await verifyCaptcha(captchaToken))) {
       return NextResponse.json({ error: "Vérification captcha échouée." }, { status: 403 });
     }
 
@@ -62,9 +62,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Formation introuvable." }, { status: 404 });
     }
 
-    // Session commencée ou terminée : plus d'inscription ni de paiement
-    if (formation.dateDebut.getTime() <= Date.now()) {
-      return NextResponse.json({ error: "Cette session a déjà commencé : les inscriptions sont closes." }, { status: 410 });
+    // Clôture passée ou session commencée : plus d'inscription ni de paiement
+    if (finInscriptions(formation.dateDebut, await lireSession(formation.slug)) <= Date.now()) {
+      return NextResponse.json({ error: "Les inscriptions à cette session sont closes." }, { status: 410 });
+    }
+    if (data.typeInscription === "ACOMPTE" && formation.prixFCFA <= ACOMPTE_MONTANT) {
+      return NextResponse.json({ error: "Cette formation se règle en une seule fois." }, { status: 422 });
     }
 
     if (formation.placesMax - formation._count.inscriptions <= 0) {

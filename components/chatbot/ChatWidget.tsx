@@ -108,7 +108,8 @@ export default function ChatWidget() {
 
   // ── Guard de rendu — placé APRÈS tous les hooks (règle React) ─────────────
   // Le widget est invisible sur toutes les pages /dashboard/**
-  if (isDashboard) return null;
+  // Page d'inscription : la bulle recouvrirait le bouton de paiement sur téléphone
+  if (isDashboard || pathname?.startsWith("/formations/")) return null;
 
   /**
    * sendMessage — Envoie un message au backend et récupère la réponse IA.

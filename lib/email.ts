@@ -5,6 +5,7 @@
  */
 
 import { Resend } from "resend";
+import { NON_PRECISE } from "@/lib/formations";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 const FROM = process.env.EMAIL_FROM ?? "SHIFT UP <noreply@shiftup.bj>";
@@ -385,40 +386,60 @@ export async function sendPaiementAdmin({ clientName, clientEmail, serviceName, 
 
 // ─── Emails formations ────────────────────────────────────────────────────────
 
+const listeSeances = (seances: { date: string; titre: string }[]) =>
+  `<ol style="margin:0;padding-left:20px;color:#192338;font-size:14px;line-height:1.7;">${seances.map((s) => `<li><strong>${esc(s.date)}</strong>${s.titre ? `<br/>${esc(s.titre)}` : ""}</li>`).join("")}</ol><p style="margin:8px 0 0;color:#777;font-size:12px;">Heure du Bénin (GMT+1).</p>`;
+
+const blocVisio = (lien?: string) => lien
+  ? `<div style="text-align:center;">${btn("Rejoindre la visioconférence", esc(lien))}<p style="margin:0 0 20px;color:#555;font-size:13px;word-break:break-all;">${esc(lien)}</p></div>`
+  : `<p style="color:#555;font-size:14px;line-height:1.6;">Le lien de la visioconférence vous sera envoyé par e-mail et sur WhatsApp avant la première séance.</p>`;
+
+/** Lien de visioconférence envoyé aux inscrits (premier envoi, changement ou rappel). */
+export async function sendFormationLien({ to, prenom, formation, lienVisio, seances }: {
+  to: string; prenom: string; formation: string; lienVisio: string; seances: { date: string; titre: string }[];
+}) {
+  const content = `
+    <h2 style="color:#192338;font-size:20px;margin:0 0 12px;">Votre lien de connexion</h2>
+    <p style="color:#555;font-size:14px;line-height:1.6;">Bonjour ${esc(prenom)}, voici le lien pour suivre la formation « ${esc(formation)} ». Il est réservé aux inscrits, merci de ne pas le partager.</p>
+    ${blocVisio(lienVisio)}
+    ${listeSeances(seances)}`;
+  return resend.emails.send({ from: FROM, to, replyTo: REPONSE, subject: `Lien de connexion : ${formation}`, html: baseLayout(content, "Lien de connexion") });
+}
+
 /** Reçu-billet envoyé au participant après paiement confirmé */
-export async function sendFormationReceipt({ to, prenom, nom, formation, dateDebut, dateFin, lieu, prixFCFA, reference, methodePaiement }: {
+export async function sendFormationReceipt({ to, prenom, nom, formation, dateDebut, dateFin, lieu, prixFCFA, reference, methodePaiement, enLigne, seances, lienVisio }: {
   to: string; prenom: string; nom: string; formation: string;
   dateDebut: string; dateFin: string; lieu: string;
   prixFCFA: number; reference: string; methodePaiement: string;
+  enLigne?: boolean; seances?: { date: string; titre: string }[]; lienVisio?: string;
 }) {
   const content = `
     <div style="text-align:center;margin-bottom:28px;">
       <div style="display:inline-block;background:#192338;border-radius:16px;padding:20px 32px;">
-        <div style="font-size:13px;font-weight:700;color:rgba(255,255,255,0.8);letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;">BILLET D'ENTRÉE OFFICIEL</div>
-        <div style="font-size:22px;font-weight:900;color:#fff;letter-spacing:-0.5px;">${formation}</div>
+        <div style="font-size:13px;font-weight:700;color:rgba(255,255,255,0.8);letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;">${enLigne ? "INSCRIPTION CONFIRMÉE" : "BILLET D'ENTRÉE OFFICIEL"}</div>
+        <div style="font-size:22px;font-weight:900;color:#fff;letter-spacing:-0.5px;">${esc(formation)}</div>
       </div>
     </div>
     <div style="background:#EFF4F7;border:2px solid #BACFDC;border-radius:12px;padding:20px 24px;margin-bottom:20px;text-align:center;">
-      <div style="font-size:11px;color:#31487A;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:4px;">Numéro de billet</div>
+      <div style="font-size:11px;color:#31487A;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:4px;">${enLigne ? "Numéro d'inscription" : "Numéro de billet"}</div>
       <div style="font-size:26px;font-weight:900;color:#192338;letter-spacing:2px;font-family:monospace;">${reference}</div>
-      <div style="font-size:12px;color:#6b7280;margin-top:4px;">Présentez ce billet à l'accueil le jour J</div>
+      <div style="font-size:12px;color:#6b7280;margin-top:4px;">${enLigne ? "À rappeler dans vos échanges avec SHIFT UP" : "Présentez ce billet à l'accueil le jour J"}</div>
     </div>
     <table style="width:100%;border-collapse:collapse;margin-bottom:20px;">
       <tr style="border-bottom:1px solid #f0f0f0;">
         <td style="padding:10px 0;color:#777;font-size:14px;width:40%;">Participant</td>
-        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${prenom} ${nom}</td>
+        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${esc(prenom)} ${esc(nom)}</td>
       </tr>
       <tr style="border-bottom:1px solid #f0f0f0;">
         <td style="padding:10px 0;color:#777;font-size:14px;">Formation</td>
-        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${formation}</td>
+        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${esc(formation)}</td>
       </tr>
       <tr style="border-bottom:1px solid #f0f0f0;">
         <td style="padding:10px 0;color:#777;font-size:14px;">Dates</td>
-        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${dateDebut} → ${dateFin}</td>
+        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${esc(dateDebut)} → ${esc(dateFin)}</td>
       </tr>
       <tr style="border-bottom:1px solid #f0f0f0;">
         <td style="padding:10px 0;color:#777;font-size:14px;">Lieu</td>
-        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${lieu}</td>
+        <td style="padding:10px 0;font-weight:700;color:#192338;font-size:14px;">${esc(lieu)}</td>
       </tr>
       <tr style="border-bottom:1px solid #f0f0f0;">
         <td style="padding:10px 0;color:#777;font-size:14px;">Montant payé</td>
@@ -426,20 +447,23 @@ export async function sendFormationReceipt({ to, prenom, nom, formation, dateDeb
       </tr>
       <tr>
         <td style="padding:10px 0;color:#777;font-size:14px;">Mode de paiement</td>
-        <td style="padding:10px 0;font-weight:600;color:#192338;font-size:14px;">${methodePaiement}</td>
+        <td style="padding:10px 0;font-weight:600;color:#192338;font-size:14px;">${esc(methodePaiement)}</td>
       </tr>
     </table>
+    ${seances?.length ? `<div style="margin-bottom:20px;"><p style="margin:0 0 8px;color:#192338;font-weight:700;font-size:14px;">Vos séances</p>${listeSeances(seances)}</div>` : ""}
+    ${enLigne ? blocVisio(lienVisio) + `<p style="color:#555;font-size:13px;">Une question ? Répondez à ce message ou écrivez à <a href="mailto:contact@shiftup.bj" style="color:#31487A;">contact@shiftup.bj</a>.</p>` : `
     <div style="background:#fffbeb;border:1px solid #fbbf24;border-radius:10px;padding:16px 20px;margin-bottom:20px;">
       <p style="margin:0 0 6px;color:#92400e;font-weight:700;font-size:14px;">📋 Que faire maintenant ?</p>
       <p style="margin:0 0 4px;color:#78350f;font-size:13px;line-height:1.6;">1. Conservez cet email — il vous servira de billet d'entrée.</p>
       <p style="margin:0 0 4px;color:#78350f;font-size:13px;line-height:1.6;">2. Le lieu exact vous sera communiqué <strong>3 jours avant</strong> la formation.</p>
       <p style="margin:0;color:#78350f;font-size:13px;line-height:1.6;">3. Pour toute question : <a href="mailto:contact@shiftup.bj" style="color:#31487A;">contact@shiftup.bj</a></p>
-    </div>
+    </div>`}
     <p style="color:#333;font-weight:600;margin:0;">À très bientôt — L'équipe SHIFT UP</p>`;
   return resend.emails.send({
     from: FROM,
     to,
-    subject: `✅ Votre billet pour "${formation}" — Réf. ${reference}`,
+    replyTo: REPONSE,
+    subject: enLigne ? `Inscription confirmée : ${formation} (réf. ${reference})` : `✅ Votre billet pour "${formation}" — Réf. ${reference}`,
     html: baseLayout(content, "Billet de formation"),
   });
 }
@@ -457,8 +481,8 @@ export async function sendFormationInscriptionAdmin({ prenom, nom, email, teleph
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Participant</td><td style="padding:8px 0;font-weight:600;color:#333;">${prenom} ${nom}</td></tr>
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Email</td><td style="padding:8px 0;color:#333;">${email}</td></tr>
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Téléphone</td><td style="padding:8px 0;color:#333;">${telephone}</td></tr>
-      <tr><td style="padding:8px 0;color:#777;font-size:14px;">Structure</td><td style="padding:8px 0;color:#333;">${structure}</td></tr>
-      <tr><td style="padding:8px 0;color:#777;font-size:14px;">Secteur</td><td style="padding:8px 0;color:#333;">${secteur}</td></tr>
+      ${structure === NON_PRECISE ? "" : `<tr><td style="padding:8px 0;color:#777;font-size:14px;">Structure</td><td style="padding:8px 0;color:#333;">${structure}</td></tr>`}
+      ${secteur === NON_PRECISE ? "" : `<tr><td style="padding:8px 0;color:#777;font-size:14px;">Secteur</td><td style="padding:8px 0;color:#333;">${secteur}</td></tr>`}
       <tr><td style="padding:8px 0;color:#777;font-size:14px;">Paiement</td><td style="padding:8px 0;font-weight:600;color:#31487A;">${methodePaiement} ✅</td></tr>
     </table>
     ${btn("Voir les inscriptions →", `${APP_URL}/dashboard/admin/formations`)}`;

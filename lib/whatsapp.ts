@@ -31,6 +31,7 @@ export const MODELES_WHATSAPP = {
   shiftup_resultat: { variables: ["nom", "avis", "resultat", "lien"], texte: "Bonjour {{1}}, résultat de l'avis {{2}} : {{3}}. Détails dans votre espace : {{4}}" },
   shiftup_livrable: { variables: ["nom", "service", "lien"], texte: "Bonjour {{1}}, un document est disponible pour « {{2}} » dans votre espace SHIFT UP : {{3}}" },
   shiftup_veille: { variables: ["nom", "nombre", "lien"], texte: "Bonjour {{1}}, {{2}} nouvel(s) avis d'appel d'offres correspondent à vos critères de veille. Consultez-les ici : {{3}}" },
+  shiftup_formation: { variables: ["prénom", "formation", "séance", "lien"], texte: "Bonjour {{1}}, votre inscription à la formation « {{2}} » est confirmée. Prochaine séance : {{3}} (heure du Bénin). Lien de connexion : {{4}} Ce lien est personnel, merci de ne pas le partager." },
   shiftup_alerte_equipe: { variables: ["titre", "detail", "lien"], texte: "SHIFT UP — {{1}} : {{2}}. Ouvrir : {{3}}" },
 } as const;
 export type ModeleWhatsApp = keyof typeof MODELES_WHATSAPP;

@@ -2,6 +2,8 @@ import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import FormationForm, { type FormationHighlight } from "./FormationForm";
+import { dateHeure, dateSeance, finInscriptions } from "@/lib/formations";
+import { lireSession } from "@/lib/formations-serveur";
 
 // ── Contenu riche par slug ────────────────────────────────────────────────────
 // Permet d'enrichir une formation sans toucher au schéma Prisma.
@@ -11,6 +13,7 @@ const FORMATION_RICH_CONTENT: Record<string, {
   heroImage?: string;
   audience?: string[];
   inclusText?: string;
+  certificat?: boolean; // false : aucun certificat annoncé
   whatsapp?: string; // format local, ex: "01 40 80 91 08" — converti en lien wa.me
   ogImage?: { url: string; width: number; height: number }; // image de l'aperçu de lien (WhatsApp, réseaux sociaux)
 }> = {
@@ -53,6 +56,25 @@ const FORMATION_RICH_CONTENT: Record<string, {
     whatsapp: "01 40 80 91 08",
     ogImage: { url: "/images/formations/ia-marches-publics.png", width: 1536, height: 1024 },
   },
+  "montage-dossiers-2027": {
+    about:
+      "Les entreprises qui répondent aux appels d'offres ont besoin de personnes qui savent monter un dossier complet et conforme. Vous apprenez ce travail de bout en bout, en ligne, pour vos propres soumissions ou pour en faire un service payant en 2027.",
+    highlights: [
+      { icon: "fas fa-magnifying-glass", text: "Lire un dossier d'appel d'offres et relever ce qui élimine" },
+      { icon: "fas fa-folder-open",      text: "Réunir les pièces administratives exigées" },
+      { icon: "fas fa-toolbox",          text: "Monter l'offre technique" },
+      { icon: "fas fa-calculator",       text: "Construire et justifier l'offre financière" },
+      { icon: "fas fa-circle-check",     text: "Contrôler le dossier et le déposer dans les délais" },
+      { icon: "fas fa-handshake",        text: "Vendre ce service via shiftup.bj" },
+    ],
+    audience: [
+      "Personnes qui cherchent un nouveau revenu", "Entrepreneurs et PME", "Assistants et responsables administratifs",
+      "Étudiants et jeunes diplômés", "Consultants indépendants", "ONG et associations",
+    ],
+    inclusText: "supports de cours",
+    certificat: false,
+    ogImage: { url: "/images/formations/montage-dossiers-2027.png", width: 1200, height: 630 },
+  },
 };
 
 /** Heure de la requête (page rendue à chaque visite). */
@@ -62,7 +84,7 @@ function instant() {
 
 type Props = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ succes?: string; ref?: string; echec?: string }>;
+  searchParams: Promise<{ succes?: string; ref?: string; echec?: string; attente?: string }>;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -127,6 +149,8 @@ export default async function FormationPage({ params, searchParams }: Props) {
 
   const fmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Porto-Novo" });
   const now = instant();
+  const session = await lireSession(mainSlug);
+  const fin = finInscriptions(formation.dateDebut, session);
   const richContent = FORMATION_RICH_CONTENT[mainSlug] ?? {};
 
   // Construction des sessions si des variantes existent
@@ -186,11 +210,17 @@ export default async function FormationPage({ params, searchParams }: Props) {
         lieu: formation.lieu,
         prixFCFA: formation.prixFCFA,
         placesRestantes,
-        terminee: formation.dateDebut.getTime() <= now,
+        terminee: fin <= now,
+        commencee: formation.dateDebut.getTime() <= now,
         dureeJours,
+        // Uniquement les dates : le lien de visioconférence n'est jamais envoyé à la page publique
+        enLigne: session?.enLigne ?? false,
+        seances: session?.seances.map((s) => ({ date: dateSeance(s), titre: s.titre })),
+        cloture: session?.cloture ? dateHeure(session.cloture) : undefined,
         sessions,
         succes: sp.succes === "1",
         echec: sp.echec === "1",
+        attente: sp.attente === "1",
         reference: sp.ref ?? "",
         ...richContent,
       }}

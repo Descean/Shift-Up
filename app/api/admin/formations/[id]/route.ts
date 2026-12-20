@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
-import { sendFormationReceipt } from "@/lib/email";
+import { confirmerInscription } from "@/lib/formations-serveur";
 
 const schema = z.object({
   status: z.enum(["EN_ATTENTE_PAIEMENT", "PAIEMENT_CONFIRME", "ANNULEE"]),
@@ -30,32 +30,15 @@ export async function PATCH(
 
     const prev = await prisma.formationInscription.findUnique({
       where: { id },
-      include: { formation: true },
+      select: { id: true },
     });
 
     if (!prev) return NextResponse.json({ error: "Inscription introuvable." }, { status: 404 });
 
-    const updated = await prisma.formationInscription.update({
-      where: { id },
-      data: { status },
-    });
-
-    // Si l'admin confirme manuellement, envoyer le reçu
-    if (status === "PAIEMENT_CONFIRME" && prev.status !== "PAIEMENT_CONFIRME") {
-      const fmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
-      await sendFormationReceipt({
-        to: prev.email,
-        prenom: prev.prenom,
-        nom: prev.nom,
-        formation: prev.formation.titre,
-        dateDebut: fmt.format(prev.formation.dateDebut),
-        dateFin: fmt.format(prev.formation.dateFin),
-        lieu: prev.formation.lieu,
-        prixFCFA: prev.formation.prixFCFA,
-        reference: updated.reference,
-        methodePaiement: prev.methodePaiement,
-      }).catch(console.error);
-    }
+    // Confirmation manuelle : même envoi (e-mail, WhatsApp) que pour un paiement en ligne
+    const updated = status === "PAIEMENT_CONFIRME"
+      ? await confirmerInscription(id)
+      : await prisma.formationInscription.update({ where: { id }, data: { status } });
 
     return NextResponse.json({ success: true, inscription: updated });
   } catch (err) {
