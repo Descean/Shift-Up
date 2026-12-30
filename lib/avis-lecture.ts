@@ -102,7 +102,7 @@ async function interroger(a: AvisMarche, octets: Buffer): Promise<Lecture> {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-    body: JSON.stringify({ model: MODELE(), max_tokens: 2500, system: CONSIGNES, messages: [{ role: "user", content: [document, { type: "text", text: `Avis ${a.reference} : ${a.objet.slice(0, 500)}` }] }] }),
+    body: JSON.stringify({ model: MODELE(), max_tokens: 8000, system: CONSIGNES, messages: [{ role: "user", content: [document, { type: "text", text: `Avis ${a.reference} : ${a.objet.slice(0, 500)}` }] }] }),
     signal: AbortSignal.timeout(100_000),
   });
   const d = (await r.json().catch(() => ({}))) as { content?: { type: string; text?: string }[]; error?: { message?: string } };
@@ -113,7 +113,7 @@ async function interroger(a: AvisMarche, octets: Buffer): Promise<Lecture> {
   return schemaLecture.parse(JSON.parse(brut.slice(debut, fin + 1)));
 }
 
-const aJour = (s: Stock | null, pdf: string) => Boolean(s && s.pdf === pdf && (s.lecture || Date.now() - new Date(s.le).getTime() < 6 * 3600_000));
+const aJour = (s: Stock | null, pdf: string) => Boolean(s && s.pdf === pdf && (s.lecture || Date.now() - new Date(s.le).getTime() < 10 * 60_000));
 
 /** Lecture déjà faite : le résumé, null si l'avis n'a pas pu être lu récemment, undefined s'il reste à lire. */
 export async function lectureConnue(a: AvisMarche): Promise<Lecture | null | undefined> {
