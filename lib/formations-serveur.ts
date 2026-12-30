@@ -327,3 +327,13 @@ export async function envoyerLienAuxInscrits(slug: string) {
   }
   return { inscrits: inscrits.length, courriels, whatsapp };
 }
+
+/** Supprime définitivement une inscription avec son prix convenu et ses paiements de solde. */
+export async function supprimerInscription(id: string): Promise<boolean> {
+  const [, , { count }] = await prisma.$transaction([
+    prisma.reglage.deleteMany({ where: { cle: clePrix(id) } }),
+    prisma.reglage.deleteMany({ where: { cle: { startsWith: PREFIXE_SOLDE }, valeur: { path: ["inscriptionId"], equals: id } } }),
+    prisma.formationInscription.deleteMany({ where: { id } }),
+  ]);
+  return count > 0;
+}

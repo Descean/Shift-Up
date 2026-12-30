@@ -141,7 +141,12 @@ async function appelMessages(corps: Record<string, unknown>): Promise<Envoi> {
       signal: AbortSignal.timeout(15000),
     });
     const d = (await r.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message?: string } };
-    if (!r.ok) { console.error("[whatsapp] envoi", r.status, JSON.stringify(d).slice(0, 400)); return { ok: false, erreur: d.error?.message ?? `HTTP ${r.status}` }; }
+    if (!r.ok) { console.error("[whatsapp] envoi", r.status, JSON.stringify(d).slice(0, 400)); 
+      const er = d.error as { message?: string; code?: number; error_data?: { details?: string } } | undefined;
+      const motif = [er?.message, er?.error_data?.details].filter(Boolean).join(" — ") || `HTTP ${r.status}`;
+      await noterEchecWhatsApp({ numero: String(corps.to ?? ""), code: er?.code ?? null, motif: `Refusé à l'envoi (${String(corps.type)}) : ${motif}`.slice(0, 400) }).catch(() => {});
+      return { ok: false, erreur: motif };
+    }
     return { ok: true, id: d.messages?.[0]?.id };
   } catch (e) {
     return { ok: false, erreur: (e as Error).message };
@@ -194,13 +199,15 @@ export function envoyerDocument(numero: string, mediaId: string, nom: string, le
   return appelMessages({ to: exact(numero), type: "document", document: { id: mediaId, filename: nom, caption: court(legende, 1000) } });
 }
 
+const uneLigne = (t: string) => t.replace(/\s+/g, " ").trim();
+
 /** Liste déroulante : 10 lignes au plus. */
 export function envoyerListe(numero: string, texte: string, bouton: string, lignes: { id: string; titre: string; description?: string }[]) {
   return appelMessages({
     to: exact(numero), type: "interactive",
     interactive: {
-      type: "list", body: { text: court(texte, 4000) },
-      action: { button: court(bouton, 20), sections: [{ title: "SHIFT UP", rows: lignes.slice(0, 10).map((l) => ({ id: l.id, title: court(l.titre, 24), ...(l.description ? { description: court(l.description, 72) } : {}) })) }] },
+      type: "list", body: { text: court(texte, 1000) },
+      action: { button: court(bouton, 20), sections: [{ title: "SHIFT UP", rows: lignes.slice(0, 10).map((l) => ({ id: l.id, title: court(uneLigne(l.titre), 24), ...(l.description?.trim() ? { description: court(uneLigne(l.description), 72) } : {}) })) }] },
     },
   });
 }

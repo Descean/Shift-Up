@@ -60,9 +60,10 @@ export async function GET(req: NextRequest) {
       return { ...f, inscrits: payes.length, doivent: dus.length, resteTotal: dus.reduce((a, n) => a + n, 0), session: await lireSession(f.slug) };
     })),
   ]);
+  const comptes = new Map((await prisma.formationInscription.groupBy({ by: ["formationId"], _count: true })).map((c) => [c.formationId, c._count]));
   return NextResponse.json({
     inscriptions: inscriptions.map((i) => ({ ...i, reste: restes[i.id], lien: i.status === "PAIEMENT_CONFIRME" ? lienFormation(i.id) : null })),
-    total, formations: sessions, salle: salleConfiguree(),
+    total, formations: sessions.map((f) => ({ ...f, dossiers: comptes.get(f.id) ?? 0 })), salle: salleConfiguree(),
   });
 }
 
@@ -108,4 +109,16 @@ export async function POST(req: NextRequest) {
     console.error("POST /api/admin/formations", e);
     return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
   }
+}
+
+/** DELETE ?slug= : supprime une formation terminée, une fois ses inscriptions supprimées. */
+export async function DELETE(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+  const slug = req.nextUrl.searchParams.get("slug") ?? "";
+  const f = await prisma.formation.findUnique({ where: { slug }, include: { _count: { select: { inscriptions: true } } } });
+  if (!f) return NextResponse.json({ error: "Formation introuvable." }, { status: 404 });
+  if (f.dateFin > new Date()) return NextResponse.json({ error: "Cette formation n'est pas terminée." }, { status: 409 });
+  if (f._count.inscriptions) return NextResponse.json({ error: `Supprimez d'abord ses ${f._count.inscriptions} inscription(s).` }, { status: 409 });
+  await prisma.$transaction([prisma.formation.delete({ where: { slug } }), prisma.reglage.deleteMany({ where: { cle: cleSession(slug) } })]);
+  return NextResponse.json({ success: true });
 }

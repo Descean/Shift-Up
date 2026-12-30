@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import { NON_PRECISE } from "@/lib/formations";
+import Supprimer from "./Supprimer";
 import SessionsFormation, { type FormationAdmin } from "./SessionsFormation";
 
 type Status = "EN_ATTENTE_PAIEMENT" | "PAIEMENT_CONFIRME" | "ANNULEE";
@@ -303,6 +304,7 @@ export default function AdminFormationsPage() {
                     </div>
                   </div>
                 )}
+                <Supprimer key={selected.id} url={`/api/admin/formations/${selected.id}`} quoi="cette inscription" onFait={() => { setSelected(null); load(); }} />
                 <div className="flex gap-2 pt-2">
                   {selected.status !== "PAIEMENT_CONFIRME" && (
                     <button
@@ -319,7 +321,7 @@ export default function AdminFormationsPage() {
                       disabled={updating}
                       className="flex-1 bg-red-50 text-red-700 border border-red-200 font-semibold text-sm rounded-xl py-2.5 hover:bg-red-100 transition-colors disabled:opacity-50"
                     >
-                      Annuler l'inscription
+                      Annuler l&apos;inscription
                     </button>
                   )}
                 </div>

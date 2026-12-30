@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
-import { confirmerInscription, solderHorsLigne } from "@/lib/formations-serveur";
+import { confirmerInscription, solderHorsLigne, supprimerInscription } from "@/lib/formations-serveur";
 
 const schema = z.union([
   z.object({ status: z.enum(["EN_ATTENTE_PAIEMENT", "PAIEMENT_CONFIRME", "ANNULEE"]) }),
@@ -52,4 +52,10 @@ export async function PATCH(
     console.error("Update inscription error:", err);
     return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
   }
+}
+
+/** Suppression définitive d'une inscription. */
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+  return (await supprimerInscription((await params).id)) ? NextResponse.json({ success: true }) : NextResponse.json({ error: "Inscription introuvable." }, { status: 404 });
 }

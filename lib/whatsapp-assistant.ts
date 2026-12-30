@@ -48,12 +48,14 @@ async function texte(conv: { id: string; numero: string }, t: string) {
 
 async function boutons(conv: { id: string; numero: string }, t: string, b: { id: string; titre: string }[]) {
   const r = await envoyerBoutons(conv.numero, t, b);
-  await journaliser(conv.id, "ASSISTANT", `${t}\n[${b.map((x) => x.titre).join(" | ")}]`, r.id, r.ok ? "sent" : "failed");
+  if (!r.ok) return texte(conv, `${t}\n\n(Les boutons ne s'affichent pas. Écrivez MENU pour continuer, ou ÉQUIPE pour nous parler.)`);
+  await journaliser(conv.id, "ASSISTANT", `${t}\n[${b.map((x) => x.titre).join(" | ")}]`, r.id, "sent");
 }
 
 async function lien(conv: { id: string; numero: string }, t: string, titre: string, url: string) {
   const r = await envoyerLien(conv.numero, t, titre, url);
-  await journaliser(conv.id, "ASSISTANT", `${t}\n[${titre} : ${url}]`, r.id, r.ok ? "sent" : "failed");
+  if (!r.ok) return texte(conv, `${t}\n\n${titre} : ${url}`);
+  await journaliser(conv.id, "ASSISTANT", `${t}\n[${titre} : ${url}]`, r.id, "sent");
 }
 
 /** Ce que l'assistant garde d'un message à l'autre : la dernière liste d'avis envoyée et l'avis ouvert. */
@@ -172,9 +174,13 @@ async function listerAvis(conv: ConversationWhatsApp, recherche: string | null, 
   const astuce = recherche || page ? "" : "\nPour chercher : écrivez « avis » et votre activité (ex. avis forage).";
   const lignes = vus.map((a, i) => ({ id: `AVIS:${a.id}`, titre: couper(`${debut + i + 1}. ${detailsAvis(a).sigle || a.autorite || a.reference}`, 24), description: couper(a.objet, 72) }));
   if (reste > 0) lignes.push({ id: `SUITE:${debut / PAR_PAGE + 1}`, titre: "Voir la suite", description: `${reste} autre(s) avis` });
-  const t = `${r.titre} :\n\n${corps}\n\nOuvrez un avis avec le bouton, ou répondez par son numéro.${astuce}`;
-  const e = await envoyerListe(conv.numero, t, "Ouvrir un avis", lignes);
-  await journaliser(conv.id, "ASSISTANT", t, e.id, e.ok ? "sent" : "failed");
+  // Les avis partent en texte simple : ils arrivent toujours. Le bouton suit dans un second message ;
+  // s'il est refusé, le client répond par le numéro de l'avis.
+  await texte(conv, `${r.titre} :\n\n${corps}\n\nPour ouvrir un avis, répondez par son numéro.${astuce}`);
+  const invite = "Ou choisissez l'avis ici :";
+  const e = await envoyerListe(conv.numero, invite, "Ouvrir un avis", lignes);
+  if (e.ok) await journaliser(conv.id, "ASSISTANT", invite, e.id, "sent");
+  else if (reste > 0) await texte(conv, `Il reste ${reste} autre(s) avis : écrivez SUITE pour les voir.`);
 }
 
 /** Résumé d'un avis : les données du portail, complétées par la lecture du PDF officiel. */
@@ -317,6 +323,8 @@ export async function traiterMessage(m: MessageEntrant) {
   const bouton = m.boutonId?.match(/^(AVIS|VOIR|DOSSIER|MONTER|RETRAIT|RECU|SUITE):([\w-]{1,40})$/);
   if (bouton) return parcoursAvis(conv, bouton[1], bouton[2], m.nom ?? numero);
   if (conv.humainJusquau && conv.humainJusquau > new Date()) return { action: "equipe-en-cours" };
+
+  if (choix === "suite" && etatDe(conv).liste?.length) return parcoursAvis(conv, "SUITE", String((etatDe(conv).page ?? 0) + 1), m.nom ?? numero);
 
   // « 3 » après une liste d'avis : ouvre le troisième
   const rang = choix.match(/^(?:avis\s*)?(?:n[°o]?\s*)?(\d{1,2})$/)?.[1];

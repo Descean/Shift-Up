@@ -3,10 +3,11 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import type { SessionFormation } from "@/lib/formations";
+import Supprimer from "./Supprimer";
 
 export interface FormationAdmin {
   slug: string; titre: string; description: string | null; lieu: string;
-  prixFCFA: number; placesMax: number; isActive: boolean; dateDebut: string;
+  prixFCFA: number; placesMax: number; isActive: boolean; dateDebut: string; dateFin: string; dossiers: number;
   inscrits: number; doivent: number; resteTotal: number; session: SessionFormation | null;
 }
 type Seance = { jour: string; debut: string; fin: string; titre: string };
@@ -52,6 +53,7 @@ export default function SessionsFormation({ formations, salle, onChange }: { for
   const majSeance = (i: number, x: Partial<Seance>) => setB((p) => (p ? { ...p, seances: p.seances.map((s, j) => (j === i ? { ...s, ...x } : s)) } : p));
   // Seules les sessions gérées ici (séances enregistrées) sont modifiables
   const sessions = formations.filter((f) => f.session);
+  const terminees = formations.filter((f) => new Date(f.dateFin) < new Date());
   const modeleAbsent = formations.length > 0 && !formations.some((f) => f.slug === MODELE_2027.slug);
 
   async function envoyer(corps: unknown) {
@@ -114,6 +116,18 @@ export default function SessionsFormation({ formations, salle, onChange }: { for
           <a href={`/dashboard/admin/formations/salle/${f.slug}`} className={`${bouton} bg-primary text-white inline-flex items-center`}>Ouvrir la salle</a>
         </div>
       ))}
+
+      {terminees.length > 0 && (
+        <div className="border-t border-gray-100 pt-4 mt-1">
+          <h3 className="font-semibold text-primary text-sm mb-1">Formations terminées</h3>
+          {terminees.map((f) => (
+            <div key={f.slug} className="flex flex-wrap items-center gap-3 py-2">
+              <p className="flex-1 min-w-[220px] text-sm text-primary">{f.titre}<span className="block text-xs text-gray-600">{new Date(f.dateDebut).toLocaleDateString("fr-FR")} · {f.dossiers} inscription(s) · /formations/{f.slug}</span></p>
+              {f.dossiers ? <span className="text-xs text-gray-600">Supprimez d&apos;abord ses inscriptions</span> : <Supprimer url={`/api/admin/formations?slug=${f.slug}`} quoi="cette formation" onFait={onChange} />}
+            </div>
+          ))}
+        </div>
+      )}
 
       {b && (
         <form onSubmit={enregistrer} className="border-t border-gray-100 pt-4 mt-2 space-y-4">
