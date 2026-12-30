@@ -112,17 +112,19 @@ async function piecesManquantes(userId: string) {
   return blocs.length ? blocs.join("\n\n") : null;
 }
 
+const PETITS_MOTS = new Set(["les", "des", "aux", "une", "sur", "pour", "dans", "avec", "par", "avis", "appel", "appels", "offre", "offres", "marche", "marches", "public", "publics"]);
 const ouverts = () => ({ OR: [{ dateLimite: { gt: new Date() } }, { dateLimite: null, datePublication: { gte: new Date(Date.now() - 30 * 86_400_000) } }] });
 const ligneAvis = (a: { reference: string; objet: string; autorite: string | null; dateLimite: Date | null; id: string }) =>
   `• ${a.objet.slice(0, 140)}\n  ${a.reference}${a.autorite ? ` — ${a.autorite.slice(0, 60)}` : ""}${a.dateLimite ? `\n  Date limite : ${a.dateLimite.toLocaleString("fr-FR", { timeZone: "Africa/Porto-Novo", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}\n  Monter ce dossier : ${APP_URL}/dashboard/client/nouvelle-demande?avis=${a.id}`;
 
-async function avisPour(userId: string | null, recherche: string | null) {
+type ListeAvis = { titre: string; liste: Parameters<typeof ligneAvis>[0][]; abonne?: boolean };
+async function avisPour(userId: string | null, recherche: string | null): Promise<ListeAvis> {
   if (recherche) {
-    const mots = recherche.split(/\s+/).filter((m) => m.length >= 3).slice(0, 4);
-    const r = await prisma.avisMarche.findMany({
-      where: { AND: [ouverts(), ...mots.map((m) => ({ OR: [{ objet: { contains: m, mode: "insensitive" as const } }, { autorite: { contains: m, mode: "insensitive" as const } }, { reference: { contains: m, mode: "insensitive" as const } }] }))] },
-      orderBy: { dateLimite: "asc" }, take: 5,
-    });
+    // Comparaison sans accents ni pluriel : « rehabilitation », « climatiseurs »… ; les petits mots sont ignorés
+    const mots = normal(recherche).split(/[^a-z0-9]+/).filter((m) => m.length >= 3 && !PETITS_MOTS.has(m)).map((m) => (m.length > 4 ? m.replace(/(aux|s|x)$/, "") : m)).slice(0, 4);
+    if (!mots.length) return avisPour(userId, null);
+    const tous = await prisma.avisMarche.findMany({ where: ouverts(), orderBy: { dateLimite: "asc" }, take: 500 });
+    const r = tous.filter((a) => { const t = normal(`${a.objet} ${a.autorite ?? ""} ${a.reference} ${a.lieu ?? ""}`); return mots.every((m) => t.includes(m)); }).slice(0, 5);
     return { titre: `Avis ouverts pour « ${recherche} »`, liste: r };
   }
   const ab = userId ? await prisma.abonnementVeille.findUnique({ where: { userId } }) : null;
@@ -171,7 +173,9 @@ export async function traiterMessage(m: MessageEntrant) {
   const userId = conv.userId;
   const sansCompte = `Je ne trouve pas de compte SHIFT UP lié à ce numéro. Indiquez-le dans votre profil (rubrique « Notifications WhatsApp ») sur ${APP_URL}/dashboard/client/profil, ou écrivez ÉQUIPE.`;
 
-  if (nouveau || /^(menu|bonjour|bonsoir|salut|hello|hi|start|aide|help|0)$/.test(choix)) {
+  // Premier message : le menu, sauf si la personne a déjà écrit une commande (« avis forage »)
+  const commande = /^(dossiers|pieces?|avis|chercher?|recherche|devis|veille|equipe|[1-6]$)/.test(choix);
+  if ((nouveau && !commande) || /^(menu|bonjour|bonsoir|salut|hello|hi|start|aide|help|0)$/.test(choix)) {
     await menu(conv, `${prenom ? `Bonjour ${prenom}` : "Bonjour"}, je suis l'assistant de SHIFT UP. Que souhaitez-vous faire ?`);
     return { action: "menu" };
   }
@@ -190,11 +194,11 @@ export async function traiterMessage(m: MessageEntrant) {
     return { action: "pieces" };
   }
 
-  const recherche = choix.match(/^(?:avis|chercher|recherche|cherche)\s+(.{3,60})$/)?.[1] ?? null;
+  const recherche = choix.match(/^(?:avis|chercher|recherche|cherche)\s*[:«"]?\s*(.{3,60}?)[»"]?$/)?.[1] ?? null;
   if (choix === "avis" || choix === "3" || recherche) {
-    const r = await avisPour(userId, recherche ? m.texte.trim().split(/\s+/).slice(1).join(" ") : null);
+    const r = await avisPour(userId, recherche ? m.texte.trim().replace(/^[^\s:«"]+[\s:«"]*/, "").replace(/[\s»"]+$/, "") : null);
     const corps = r.liste.length ? r.liste.map(ligneAvis).join("\n\n") : "Aucun avis ouvert ne correspond pour le moment.";
-    const pied = recherche ? "" : r.abonne ? "\n\nToute votre veille : " + `${APP_URL}/dashboard/client/veille` : `\n\nRecevez chaque matin les avis de vos secteurs : ${APP_URL}/dashboard/client/veille\nPour chercher : écrivez « avis » suivi d'un mot (ex. avis forage).`;
+    const pied = recherche ? (r.liste.length ? "" : `\n\nPour être prévenu dès qu'il en paraît un : ${APP_URL}/dashboard/client/veille`) : r.abonne ? "\n\nToute votre veille : " + `${APP_URL}/dashboard/client/veille` : `\n\nRecevez chaque matin les avis de vos secteurs : ${APP_URL}/dashboard/client/veille\nPour chercher : écrivez « avis » suivi d'un mot (ex. avis forage).`;
     await texte(conv, `${r.titre} :\n\n${corps}${pied}`);
     return { action: "avis" };
   }
