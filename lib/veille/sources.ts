@@ -309,7 +309,7 @@ export async function collecterSbee(): Promise<AvisCollecte[]> {
     const val = (k: string) => champs.find(([c]) => c.toLowerCase().startsWith(k))?.[1] ?? "";
     const lim = val("date limite").match(/(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2})/);
     const pub = val("date de publication").match(/(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2})/);
-    const pdf = b.match(/href="(https:\/\/marches-publics\.sbee\.bj\/uploads\/[^"]+)"/)?.[1] ?? null;
+    const pdf = b.match(/href="(https:\/\/marches-publics\.sbee\.bj\/uploads\/[^"]+)"/)?.[1]?.replace(/&(amp;)?#0?39;/g, "'") ?? null;
     return [{
       source: "SBEE" as const, reference: ref, objet: titre, autorite: "Société Béninoise d'Énergie Électrique (SBEE)",
       typeMarche: typeDepuisTexte(val("type de marché").replace(/marché de /i, "")), procedure: ref.split(/\s/)[0] ?? null,

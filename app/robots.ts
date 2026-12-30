@@ -13,6 +13,7 @@ export default function robots(): MetadataRoute.Robots {
           "/api/",
           "/paiement/",
           "/ma-formation/",
+          "/avis/",
           "/recrutement/donnees/",
         ],
       },

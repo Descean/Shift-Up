@@ -164,12 +164,42 @@ export function envoyerBoutons(numero: string, texte: string, boutons: { id: str
   });
 }
 
+/** Message avec un bouton qui ouvre une page web (titre de 20 caractères au plus). */
+export function envoyerLien(numero: string, texte: string, titre: string, url: string) {
+  return appelMessages({
+    to: exact(numero), type: "interactive",
+    interactive: { type: "cta_url", body: { text: court(texte, 1000) }, action: { name: "cta_url", parameters: { display_text: court(titre, 20), url } } },
+  });
+}
+
+/** Dépose un PDF chez WhatsApp ; l'identifiant obtenu sert à l'envoyer dans une discussion (valable 30 jours). */
+export async function deposerPdf(octets: Buffer, nom: string): Promise<string | null> {
+  if (!whatsappAutomatique()) return null;
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "application/pdf");
+  form.append("file", new Blob([new Uint8Array(octets)], { type: "application/pdf" }), nom);
+  try {
+    const r = await fetch(`${API}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/media`, { method: "POST", headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` }, body: form, signal: AbortSignal.timeout(40_000) });
+    const d = (await r.json().catch(() => ({}))) as { id?: string };
+    if (!r.ok || !d.id) { console.error("[whatsapp] dépôt du PDF", r.status, JSON.stringify(d).slice(0, 300)); return null; }
+    return d.id;
+  } catch (e) {
+    console.error("[whatsapp] dépôt du PDF", e);
+    return null;
+  }
+}
+
+export function envoyerDocument(numero: string, mediaId: string, nom: string, legende: string) {
+  return appelMessages({ to: exact(numero), type: "document", document: { id: mediaId, filename: nom, caption: court(legende, 1000) } });
+}
+
 /** Liste déroulante : 10 lignes au plus. */
 export function envoyerListe(numero: string, texte: string, bouton: string, lignes: { id: string; titre: string; description?: string }[]) {
   return appelMessages({
     to: exact(numero), type: "interactive",
     interactive: {
-      type: "list", body: { text: court(texte, 1000) },
+      type: "list", body: { text: court(texte, 4000) },
       action: { button: court(bouton, 20), sections: [{ title: "SHIFT UP", rows: lignes.slice(0, 10).map((l) => ({ id: l.id, title: court(l.titre, 24), ...(l.description ? { description: court(l.description, 72) } : {}) })) }] },
     },
   });

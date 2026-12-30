@@ -11,7 +11,7 @@ type Conversation = {
   id: string; numero: string; nom: string | null; userId: string | null; humainJusquau: string | null; dernierRecuLe: string | null; nonLus: number; dernierMessageLe: string;
   dernier?: Message | null; client?: { name: string | null; email: string } | null;
 };
-type Config = { automatique: boolean; webhook: boolean; signature: boolean; ia: boolean; urlWebhook: string };
+type Config = { automatique: boolean; webhook: boolean; signature: boolean; ia: boolean; urlWebhook: string; coursier: { nom: string; numero: string } | null };
 
 const heure = (d: string) => new Date(d).toLocaleString("fr-FR", { timeZone: "Africa/Porto-Novo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const enMain = (c: Conversation) => Boolean(c.humainJusquau && new Date(c.humainJusquau) > new Date());
@@ -50,6 +50,12 @@ export default function WhatsAppAdminPage() {
     finally { setOccupe(false); }
   }
 
+  function enregistrerCoursier(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    agir({ action: "coursier", nom: String(f.get("nom") ?? ""), numero: String(f.get("numero") ?? "") });
+  }
+
   const nomDe = (c: Conversation) => c.client?.name ?? c.nom ?? `+${c.numero}`;
 
   return (
@@ -73,6 +79,15 @@ export default function WhatsAppAdminPage() {
         </div>
       )}
       {indispo && <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900">Exécutez une fois le script <code className="bg-white px-1.5 rounded">prisma/sql/2026-10_whatsapp_conversations.sql</code> dans Supabase pour enregistrer les conversations.</div>}
+
+      {config && !indispo && (
+        <form key={config.coursier?.numero ?? ""} onSubmit={enregistrerCoursier} className="bg-white rounded-2xl border border-su-lavande p-4 flex flex-col sm:flex-row sm:items-end gap-3">
+          <p className="text-xs text-gray-600 flex-1 leading-relaxed"><strong className="block text-sm text-primary">Retrait des dossiers</strong>Le numéro donné au client qui demande à faire retirer un dossier. Laissez vide pour que la demande arrive à l&apos;équipe.</p>
+          <label className="text-xs text-gray-600">Nom<input name="nom" defaultValue={config.coursier?.nom ?? ""} maxLength={60} className="block mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm w-full sm:w-40" /></label>
+          <label className="text-xs text-gray-600">Numéro WhatsApp<input name="numero" type="tel" defaultValue={config.coursier?.numero ? `+${config.coursier.numero}` : ""} maxLength={30} className="block mt-1 border border-gray-200 rounded-lg px-3 py-2 text-sm w-full sm:w-48" /></label>
+          <button disabled={occupe} className="bg-primary text-white rounded-lg px-4 py-2 text-sm font-semibold">Enregistrer</button>
+        </form>
+      )}
 
       <div className="grid lg:grid-cols-[360px_1fr] gap-4 min-h-[600px]">
         <div className="bg-white rounded-2xl border border-su-lavande overflow-hidden flex flex-col">

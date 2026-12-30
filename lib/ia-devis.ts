@@ -69,7 +69,7 @@ Règles :
 - Écris en français simple, sans jargon.`;
 
 /** Les n premières pages d'un PDF (null si le PDF ne peut pas être découpé, par ex. chiffré). */
-async function premieresPages(octets: Buffer, n: number): Promise<Buffer | null> {
+export async function premieresPages(octets: Buffer, n: number): Promise<Buffer | null> {
   try {
     const { PDFDocument } = await import("pdf-lib");
     const src = await PDFDocument.load(octets, { ignoreEncryption: true });

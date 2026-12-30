@@ -182,7 +182,7 @@ export default function RootLayout({
                   gtag('config', '${GA_ID}', {
                     anonymize_ip: true,
                     /* Le lien personnel d'un inscrit n'est jamais transmis à Google */
-                    ...(location.pathname.indexOf('/ma-formation/') === 0 ? { page_location: location.origin + '/ma-formation' } : {})
+                    ...(location.pathname.indexOf('/ma-formation/') === 0 ? { page_location: location.origin + '/ma-formation' } : location.pathname.indexOf('/avis/') === 0 ? { page_location: location.origin + location.pathname } : {})
                   });
                 `,
               }}

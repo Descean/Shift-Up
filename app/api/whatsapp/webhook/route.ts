@@ -10,7 +10,8 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { noterEchecWhatsApp, signatureMetaValide } from "@/lib/whatsapp";
 import { majStatut, traiterMessage } from "@/lib/whatsapp-assistant";
 
-export const maxDuration = 60;
+// La lecture d'un avis scanné par l'IA peut prendre une minute
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {

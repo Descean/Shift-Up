@@ -5,7 +5,9 @@
  *   MENU       liste des choix
  *   DOSSIERS   état des demandes du client (devis, pièces, date limite, dépôt, résultat)
  *   PIÈCES     pièces encore attendues, avec le lien de dépôt
- *   AVIS       avis signalés par la veille (abonnés) ou derniers avis ouverts ; « avis forage » pour chercher
+ *   AVIS       avis signalés par la veille (abonnés) ou derniers avis ouverts ; « avis forage » pour chercher.
+ *              Le client choisit un avis, lit son résumé (lib/avis-lecture.ts), puis : voir l'avis (PDF),
+ *              demander le dossier (courriel déjà écrit, ou retrait par coursier) ou nous confier le montage.
  *   DEVIS      demander un montage de dossier
  *   VEILLE     s'abonner à la veille
  *   ÉQUIPE     passer la main à un membre de l'équipe (l'assistant se tait 24 h)
@@ -13,9 +15,12 @@
  * Autre question : réponse rédigée par l'IA si une clé est configurée (lib/ia.ts), sinon le menu.
  * Le client est reconnu par son numéro (préférence WhatsApp, téléphone du compte ou d'une demande).
  */
+import type { AvisMarche, ConversationWhatsApp, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { envoyerBoutons, envoyerListe, envoyerTexte, marquerLu, alerterEquipeWhatsApp } from "@/lib/whatsapp";
-import { numeroInternational } from "@/lib/whatsapp-lien";
+import { envoyerBoutons, envoyerDocument, envoyerLien, envoyerListe, envoyerTexte, marquerLu, alerterEquipeWhatsApp } from "@/lib/whatsapp";
+import { lienWhatsApp, numeroInternational } from "@/lib/whatsapp-lien";
+import { avisOuverts, detailsAvis, lectureConnue, lireAvis, mediaAvis, nomPdf, pdfAvis, type Lecture } from "@/lib/avis-lecture";
+import { accesDossier, lienDemande, lienMonter, lireCoursier, retraitDossier } from "@/lib/avis-demande";
 import { iaDisponible, repondreIA } from "@/lib/ia";
 import { bilanPieces, dateLimiteFr, echeance, enAttenteClient, lireMontage, RESULTATS } from "@/lib/montage";
 import { sendSuiviAdmin } from "@/lib/email";
@@ -46,7 +51,21 @@ async function boutons(conv: { id: string; numero: string }, t: string, b: { id:
   await journaliser(conv.id, "ASSISTANT", `${t}\n[${b.map((x) => x.titre).join(" | ")}]`, r.id, r.ok ? "sent" : "failed");
 }
 
-async function menu(conv: { id: string; numero: string }, intro: string) {
+async function lien(conv: { id: string; numero: string }, t: string, titre: string, url: string) {
+  const r = await envoyerLien(conv.numero, t, titre, url);
+  await journaliser(conv.id, "ASSISTANT", `${t}\n[${titre} : ${url}]`, r.id, r.ok ? "sent" : "failed");
+}
+
+/** Ce que l'assistant garde d'un message à l'autre : la dernière liste d'avis envoyée et l'avis ouvert. */
+type Etat = { liste?: string[]; recherche?: string | null; page?: number; avisId?: string };
+const etatDe = (c: { etat: unknown }) => (c.etat && typeof c.etat === "object" ? (c.etat as Etat) : {});
+async function noterEtat(conv: ConversationWhatsApp, e: Etat) {
+  conv.etat = { ...etatDe(conv), ...e } as Prisma.JsonObject;
+  await prisma.conversationWhatsApp.update({ where: { id: conv.id }, data: { etat: conv.etat as Prisma.InputJsonValue } });
+}
+
+async function menu(conv: ConversationWhatsApp, intro: string) {
+  if (etatDe(conv).liste?.length) await noterEtat(conv, { liste: [] }); // les chiffres redeviennent ceux du menu
   const lignes = [
     { id: "DOSSIERS", titre: "Mes dossiers", description: "Devis, pièces, date limite, dépôt, résultat" },
     { id: "PIECES", titre: "Pièces à fournir", description: "Ce qui manque encore à vos dossiers" },
@@ -113,27 +132,152 @@ async function piecesManquantes(userId: string) {
 }
 
 const PETITS_MOTS = new Set(["les", "des", "aux", "une", "sur", "pour", "dans", "avec", "par", "avis", "appel", "appels", "offre", "offres", "marche", "marches", "public", "publics"]);
-const ouverts = () => ({ OR: [{ dateLimite: { gt: new Date() } }, { dateLimite: null, datePublication: { gte: new Date(Date.now() - 30 * 86_400_000) } }] });
-const ligneAvis = (a: { reference: string; objet: string; autorite: string | null; dateLimite: Date | null; id: string }) =>
-  `• ${a.objet.slice(0, 140)}\n  ${a.reference}${a.autorite ? ` — ${a.autorite.slice(0, 60)}` : ""}${a.dateLimite ? `\n  Date limite : ${a.dateLimite.toLocaleString("fr-FR", { timeZone: "Africa/Porto-Novo", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}\n  Monter ce dossier : ${APP_URL}/dashboard/client/nouvelle-demande?avis=${a.id}`;
+const PAR_PAGE = 8;
+const dateCourte = (d: Date) => d.toLocaleString("fr-FR", { timeZone: "Africa/Porto-Novo", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(/,? (\d{2}):(\d{2})$/, " à $1 h $2").replace(" h 00", " h");
+const couper = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : t);
 
-type ListeAvis = { titre: string; liste: Parameters<typeof ligneAvis>[0][]; abonne?: boolean };
+type ListeAvis = { titre: string; liste: AvisMarche[]; abonne?: boolean };
 async function avisPour(userId: string | null, recherche: string | null): Promise<ListeAvis> {
   if (recherche) {
     // Comparaison sans accents ni pluriel : « rehabilitation », « climatiseurs »… ; les petits mots sont ignorés
     const mots = normal(recherche).split(/[^a-z0-9]+/).filter((m) => m.length >= 3 && !PETITS_MOTS.has(m)).map((m) => (m.length > 4 ? m.replace(/(aux|s|x)$/, "") : m)).slice(0, 4);
     if (!mots.length) return avisPour(userId, null);
-    const tous = await prisma.avisMarche.findMany({ where: ouverts(), orderBy: { dateLimite: "asc" }, take: 500 });
-    const r = tous.filter((a) => { const t = normal(`${a.objet} ${a.autorite ?? ""} ${a.reference} ${a.lieu ?? ""}`); return mots.every((m) => t.includes(m)); }).slice(0, 5);
+    const tous = await prisma.avisMarche.findMany({ where: avisOuverts(), orderBy: { dateLimite: "asc" }, take: 500 });
+    const r = tous.filter((a) => { const t = normal(`${a.objet} ${a.autorite ?? ""} ${a.reference} ${a.lieu ?? ""}`); return mots.every((m) => t.includes(m)); });
     return { titre: `Avis ouverts pour « ${recherche} »`, liste: r };
   }
   const ab = userId ? await prisma.abonnementVeille.findUnique({ where: { userId } }) : null;
   if (ab && ab.statut === "ACTIF") {
-    const al = await prisma.alerteVeille.findMany({ where: { abonnementId: ab.id, avis: ouverts() }, include: { avis: true }, orderBy: { createdAt: "desc" }, take: 5 });
-    return { titre: "Les derniers avis de votre veille", liste: al.map((x) => x.avis), abonne: true };
+    const al = await prisma.alerteVeille.findMany({ where: { abonnementId: ab.id, avis: avisOuverts() }, include: { avis: true }, orderBy: { createdAt: "desc" }, take: 80 });
+    if (al.length) return { titre: "Les derniers avis de votre veille", liste: al.map((x) => x.avis), abonne: true };
   }
-  const r = await prisma.avisMarche.findMany({ where: ouverts(), orderBy: { createdAt: "desc" }, take: 5 });
+  const r = await prisma.avisMarche.findMany({ where: avisOuverts(), orderBy: { createdAt: "desc" }, take: 80 });
   return { titre: "Derniers avis publiés", liste: r, abonne: false };
+}
+
+/** Liste numérotée ; le client ouvre un avis avec le bouton ou en répondant par son numéro. */
+async function listerAvis(conv: ConversationWhatsApp, recherche: string | null, page = 0) {
+  const r = await avisPour(conv.userId, recherche);
+  const veille = `${APP_URL}/dashboard/client/veille`;
+  if (!r.liste.length) {
+    await noterEtat(conv, { liste: [] });
+    await texte(conv, `${r.titre} :\n\nAucun avis ouvert ne correspond pour le moment.\n\nPour être prévenu dès qu'il en paraît un : ${veille}`);
+    return;
+  }
+  const debut = page * PAR_PAGE < r.liste.length ? page * PAR_PAGE : 0;
+  const vus = r.liste.slice(debut, debut + PAR_PAGE);
+  const reste = r.liste.length - debut - vus.length;
+  await noterEtat(conv, { liste: r.liste.slice(0, debut + vus.length).map((a) => a.id), recherche, page: debut / PAR_PAGE });
+  const corps = vus.map((a, i) => `*${debut + i + 1}.* ${couper(a.objet, 130)}\n${[a.autorite ? couper(a.autorite, 60) : null, a.dateLimite ? `avant le ${dateCourte(a.dateLimite)}` : null].filter(Boolean).join(", ")}`).join("\n\n");
+  const astuce = recherche || page ? "" : "\nPour chercher : écrivez « avis » et votre activité (ex. avis forage).";
+  const lignes = vus.map((a, i) => ({ id: `AVIS:${a.id}`, titre: couper(`${debut + i + 1}. ${detailsAvis(a).sigle || a.autorite || a.reference}`, 24), description: couper(a.objet, 72) }));
+  if (reste > 0) lignes.push({ id: `SUITE:${debut / PAR_PAGE + 1}`, titre: "Voir la suite", description: `${reste} autre(s) avis` });
+  const t = `${r.titre} :\n\n${corps}\n\nOuvrez un avis avec le bouton, ou répondez par son numéro.${astuce}`;
+  const e = await envoyerListe(conv.numero, t, "Ouvrir un avis", lignes);
+  await journaliser(conv.id, "ASSISTANT", t, e.id, e.ok ? "sent" : "failed");
+}
+
+/** Résumé d'un avis : les données du portail, complétées par la lecture du PDF officiel. */
+function resumeAvis(a: AvisMarche, l: Lecture | null) {
+  const jours = a.dateLimite ? Math.floor((a.dateLimite.getTime() - Date.now()) / 86_400_000) : null;
+  const lots = l?.lots.filter((x) => x.objet) ?? [];
+  const nb = Number(detailsAvis(a).nombreLots) || 0;
+  return [
+    `*${couper(a.objet, 300)}*`,
+    [a.autorite, `Réf. ${a.reference}`, a.dateLimite ? `Dépôt avant le ${dateCourte(a.dateLimite)}${jours !== null && jours >= 1 ? ` (dans ${jours} jour${jours > 1 ? "s" : ""})` : ""}` : null].filter(Boolean).join("\n"),
+    l?.resume ?? null,
+    lots.length > 1 ? `*Lots*\n${lots.slice(0, 8).map((x) => `${x.numero}. ${x.objet}${x.garantie ? ` (garantie : ${x.garantie})` : ""}`).join("\n")}${lots.length > 8 ? `\n… et ${lots.length - 8} autre(s)` : ""}` : !l && nb > 1 ? `${nb} lots` : null,
+    l?.delai ? `*Durée* : ${l.delai}` : null,
+    l?.garantie ? `*Garantie de soumission* : ${l.garantie}` : lots.length === 1 && lots[0].garantie ? `*Garantie de soumission* : ${lots[0].garantie}` : null,
+    l?.conditions.length ? `*Il faut notamment*\n${l.conditions.map((c) => `- ${c}`).join("\n")}` : null,
+    l ? "_Résumé automatique : en cas de doute, l'avis officiel fait foi._" : null,
+  ].filter(Boolean).join("\n\n");
+}
+
+const trouverAvis = (id: string) => prisma.avisMarche.findUnique({ where: { id } });
+
+/** Lecture de l'avis ; prévient le client quand elle n'est pas encore prête. */
+async function lectureAvec(conv: ConversationWhatsApp, a: AvisMarche) {
+  const l = await lectureConnue(a);
+  if (l !== undefined) return l;
+  await texte(conv, "Je lis l'avis officiel pour vous. Un instant…");
+  return lireAvis(a);
+}
+
+async function ouvrirAvis(conv: ConversationWhatsApp, a: AvisMarche) {
+  await noterEtat(conv, { avisId: a.id });
+  const t = resumeAvis(a, await lectureAvec(conv, a));
+  const b = [{ id: `VOIR:${a.id}`, titre: "Voir l'avis" }, { id: `DOSSIER:${a.id}`, titre: "Demander le dossier" }, { id: `MONTER:${a.id}`, titre: "Monter le dossier" }];
+  // Un message à boutons est limité à 1 024 caractères : au-delà, le résumé part seul
+  if (t.length <= 1000) await boutons(conv, t, b);
+  else { await texte(conv, t); await boutons(conv, "Que voulez-vous faire avec cet avis ?", b); }
+}
+
+async function voirAvis(conv: ConversationWhatsApp, a: AvisMarche) {
+  const media = await mediaAvis(a);
+  const e = media ? await envoyerDocument(conv.numero, media, nomPdf(a), `Avis ${a.reference}`) : null;
+  if (e) await journaliser(conv.id, "ASSISTANT", `[PDF : ${nomPdf(a)}]`, e.id, e.ok ? "sent" : "failed");
+  if (!e?.ok) {
+    const url = pdfAvis(a) ?? a.lien;
+    if (url) await lien(conv, `L'avis ${a.reference} se lit sur le site officiel.`, "Ouvrir l'avis", url);
+    else await texte(conv, "Le texte de cet avis n'est pas en ligne. Écrivez ÉQUIPE et nous vous aidons à l'obtenir.");
+  }
+  await boutons(conv, "Après votre lecture :", [{ id: `DOSSIER:${a.id}`, titre: "Demander le dossier" }, { id: `MONTER:${a.id}`, titre: "Monter le dossier" }, { id: `SUITE:${etatDe(conv).page ?? 0}`, titre: "Autres avis" }]);
+}
+
+async function demanderDossier(conv: ConversationWhatsApp, a: AvisMarche) {
+  const l = await lectureAvec(conv, a);
+  const acces = accesDossier(a, l);
+  const retrait = retraitDossier(a, l).join("\n");
+  const recu = { id: `RECU:${a.id}`, titre: "J'ai le dossier" };
+  if (acces.mode === "EN_LIGNE") {
+    await lien(conv, "Pour cet avis, le dossier se trouve en ligne, sur le site de l'organisme. Une inscription gratuite peut être demandée.", "Ouvrir le site", acces.url);
+    await boutons(conv, "Une fois le dossier téléchargé :", [recu, { id: `MONTER:${a.id}`, titre: "Monter le dossier" }]);
+    return;
+  }
+  if (acces.mode === "COURRIEL") {
+    await lien(conv, `${acces.sur ? "Ce dossier peut se demander par courriel." : "L'avis donne une adresse de courriel, sans préciser si le dossier s'envoie par ce moyen. Vous pouvez essayer."}\n\nVotre demande est déjà écrite : relisez-la, puis envoyez-la depuis votre boîte.`, "Écrire le courriel", lienDemande(a.id, conv.id));
+    await boutons(conv, `Vous pouvez aussi le retirer sur place :\n${retrait}`, [recu, { id: `RETRAIT:${a.id}`, titre: "Le faire retirer" }, { id: `MONTER:${a.id}`, titre: "Monter le dossier" }]);
+    return;
+  }
+  await boutons(conv, `${!l ? "Le dossier se retire auprès de l'autorité." : l.dossier.parCourriel === "NON" ? "Ce dossier ne s'obtient pas par courriel : il faut le retirer sur place." : "L'avis n'indique pas d'adresse de courriel : le dossier se retire sur place."}\n\n${retrait}\n\nVous ne pouvez pas vous déplacer ? Nous pouvons le retirer pour vous.`, [{ id: `RETRAIT:${a.id}`, titre: "Le faire retirer" }, recu, { id: `MONTER:${a.id}`, titre: "Monter le dossier" }]);
+}
+
+async function faireRetirer(conv: ConversationWhatsApp, a: AvisMarche, nom: string) {
+  const c = await lireCoursier();
+  if (c) {
+    await lien(conv, `${c.nom || "Notre coursier"} retire le dossier et vous le fait parvenir. Écrivez-lui : il vous donne le prix de la course avant de partir.`, "Écrire au coursier",
+      lienWhatsApp(c.numero, `Bonjour, je voudrais faire retirer un dossier.\nAvis : ${a.reference}\n${couper(a.objet, 200)}\n${retraitDossier(a, await lectureConnue(a) ?? null).join("\n")}`));
+    return;
+  }
+  await passerEquipe(conv, nom, "Retrait de dossier demandé", `${a.reference} — ${couper(a.objet, 200)} — ${a.autorite ?? ""}`,
+    "C'est noté. Un membre de l'équipe vous répond ici pour organiser le retrait et vous donner le prix de la course.");
+}
+
+/** L'équipe prend la main : l'assistant se tait 24 h, sauf si le client appuie sur un bouton d'avis. */
+async function passerEquipe(conv: ConversationWhatsApp, nom: string, titre: string, detail: string, reponse: string) {
+  await prisma.conversationWhatsApp.update({ where: { id: conv.id }, data: { humainJusquau: new Date(Date.now() + HEURES_EQUIPE * 3600_000) } });
+  await texte(conv, reponse);
+  await Promise.allSettled([
+    alerterEquipeWhatsApp(titre, `${nom} (+${conv.numero}) — ${detail}`.slice(0, 600), "/dashboard/admin/whatsapp"),
+    sendSuiviAdmin({ clientName: nom, clientEmail: "contact@shiftup.bj", serviceName: "Assistant WhatsApp", prestationId: conv.id, titre, lignes: [["Numéro", `+${conv.numero}`], ["Détail", detail.slice(0, 500)]] }),
+  ]);
+}
+
+/** Boutons du parcours « avis ». Renvoie null si le message n'en fait pas partie. */
+async function parcoursAvis(conv: ConversationWhatsApp, action: string, id: string, nom: string) {
+  if (action === "SUITE") { await listerAvis(conv, etatDe(conv).recherche ?? null, Math.max(0, Number(id) || 0)); return { action: "avis" }; }
+  const a = await trouverAvis(id);
+  if (!a) { await texte(conv, "Cet avis n'est plus disponible. Écrivez AVIS pour voir ceux qui sont ouverts."); return { action: "avis-absent" }; }
+  if (action === "AVIS") await ouvrirAvis(conv, a);
+  else if (action === "VOIR") await voirAvis(conv, a);
+  else if (a.dateLimite && a.dateLimite < new Date()) await boutons(conv, `La date limite de l'avis ${a.reference} est passée.`, [{ id: "AVIS", titre: "Voir les avis" }]);
+  else if (action === "DOSSIER") await demanderDossier(conv, a);
+  else if (action === "RETRAIT") await faireRetirer(conv, a, nom);
+  else await lien(conv, action === "RECU"
+    ? "Très bien. Déposez le dossier dans votre demande : nous le lisons et nous vous envoyons le devis, avec la liste des pièces à fournir."
+    : `Nous montons votre offre pour l'avis ${a.reference}. La fiche est déjà remplie : vérifiez-la et ajoutez votre entreprise. Vous recevez ensuite le devis.`, "Monter le dossier", lienMonter(a.id));
+  return { action: action.toLowerCase() };
 }
 
 const SYSTEME_IA = `Tu es l'assistant WhatsApp de SHIFT UP, cabinet béninois (Abomey-Calavi) qui monte les dossiers de soumission aux appels d'offres publics et privés au Bénin (marchés publics SIGMaP, bailleurs : Banque mondiale, BAD, AFD, UE, ONG), propose une veille des appels d'offres, des formations au montage de dossiers et de l'assistance comptable, fiscale et administrative.
@@ -168,7 +312,15 @@ export async function traiterMessage(m: MessageEntrant) {
     await texte(conv, "C'est noté : vous ne recevrez plus de notifications WhatsApp de SHIFT UP. Vous pouvez nous écrire ici à tout moment.");
     return { action: "stop" };
   }
+  // Boutons d'un avis : ils répondent toujours, même quand l'équipe suit la conversation
+  const bouton = m.boutonId?.match(/^(AVIS|VOIR|DOSSIER|MONTER|RETRAIT|RECU|SUITE):([\w-]{1,40})$/);
+  if (bouton) return parcoursAvis(conv, bouton[1], bouton[2], m.nom ?? numero);
   if (conv.humainJusquau && conv.humainJusquau > new Date()) return { action: "equipe-en-cours" };
+
+  // « 3 » après une liste d'avis : ouvre le troisième
+  const rang = choix.match(/^(?:avis\s*)?(?:n[°o]?\s*)?(\d{1,2})$/)?.[1];
+  const vise = rang ? etatDe(conv).liste?.[Number(rang) - 1] : undefined;
+  if (vise) return parcoursAvis(conv, "AVIS", vise, m.nom ?? numero);
 
   const userId = conv.userId;
   const sansCompte = `Je ne trouve pas de compte SHIFT UP lié à ce numéro. Indiquez-le dans votre profil (rubrique « Notifications WhatsApp ») sur ${APP_URL}/dashboard/client/profil, ou écrivez ÉQUIPE.`;
@@ -196,10 +348,7 @@ export async function traiterMessage(m: MessageEntrant) {
 
   const recherche = choix.match(/^(?:avis|chercher|recherche|cherche)\s*[:«"]?\s*(.{3,60}?)[»"]?$/)?.[1] ?? null;
   if (choix === "avis" || choix === "3" || recherche) {
-    const r = await avisPour(userId, recherche ? m.texte.trim().replace(/^[^\s:«"]+[\s:«"]*/, "").replace(/[\s»"]+$/, "") : null);
-    const corps = r.liste.length ? r.liste.map(ligneAvis).join("\n\n") : "Aucun avis ouvert ne correspond pour le moment.";
-    const pied = recherche ? (r.liste.length ? "" : `\n\nPour être prévenu dès qu'il en paraît un : ${APP_URL}/dashboard/client/veille`) : r.abonne ? "\n\nToute votre veille : " + `${APP_URL}/dashboard/client/veille` : `\n\nRecevez chaque matin les avis de vos secteurs : ${APP_URL}/dashboard/client/veille\nPour chercher : écrivez « avis » suivi d'un mot (ex. avis forage).`;
-    await texte(conv, `${r.titre} :\n\n${corps}${pied}`);
+    await listerAvis(conv, recherche ? m.texte.trim().replace(/^[^\s:«"]+[\s:«"]*/, "").replace(/[\s»"]+$/, "") : null);
     return { action: "avis" };
   }
 
@@ -214,14 +363,7 @@ export async function traiterMessage(m: MessageEntrant) {
   }
 
   if (choix === "equipe" || choix === "6" || /conseiller|humain|quelqu.un|agent|appel(ez|er)[- ]moi/.test(choix)) {
-    const jusqua = new Date(Date.now() + HEURES_EQUIPE * 3600_000);
-    await prisma.conversationWhatsApp.update({ where: { id: conv.id }, data: { humainJusquau: jusqua } });
-    await texte(conv, "Un membre de l'équipe SHIFT UP va vous répondre ici dès que possible (du lundi au samedi). Vous pouvez déjà décrire votre besoin.");
-    const nom = m.nom ?? numero;
-    await Promise.allSettled([
-      alerterEquipeWhatsApp("Client à rappeler sur WhatsApp", `${nom} (+${numero})`, "/dashboard/admin/whatsapp"),
-      sendSuiviAdmin({ clientName: nom, clientEmail: "contact@shiftup.bj", serviceName: "Assistant WhatsApp", prestationId: conv.id, titre: "Un client demande à parler à l'équipe sur WhatsApp", lignes: [["Numéro", `+${numero}`], ["Dernier message", m.texte.slice(0, 500)]] }),
-    ]);
+    await passerEquipe(conv, m.nom ?? numero, "Client à rappeler sur WhatsApp", m.texte, "Un membre de l'équipe SHIFT UP va vous répondre ici dès que possible (du lundi au samedi). Vous pouvez déjà décrire votre besoin.");
     return { action: "equipe" };
   }
 
@@ -230,7 +372,10 @@ export async function traiterMessage(m: MessageEntrant) {
     const derniers = await prisma.messageWhatsApp.findMany({ where: { conversationId: conv.id }, orderBy: { createdAt: "desc" }, take: 8 });
     const contexte = userId ? await resumeDossiers(userId) : null;
     const historique = derniers.reverse().map((x) => ({ role: x.sens === "RECU" ? ("user" as const) : ("assistant" as const), content: x.texte }));
-    const systeme = `${SYSTEME_IA}${contexte ? `\n\nDossiers de ce client (ne pas inventer au-delà) :\n${contexte}` : "\n\nCe numéro n'est lié à aucun compte client."}`;
+    const ouvert = etatDe(conv).avisId ? await trouverAvis(etatDe(conv).avisId!) : null;
+    const lu = ouvert ? await lectureConnue(ouvert) : null;
+    const avisOuvert = ouvert ? `\n\nDernier avis ouvert par ce client (réponds à partir de ces données ; si la réponse n'y est pas, dis-le et propose de lire l'avis) :\n${resumeAvis(ouvert, lu ?? null)}${lu?.depot ? `\nDépôt : ${lu.depot}` : ""}\n${retraitDossier(ouvert, lu ?? null).join("\n")}` : "";
+    const systeme = `${SYSTEME_IA}${avisOuvert}${contexte ? `\n\nDossiers de ce client (ne pas inventer au-delà) :\n${contexte}` : "\n\nCe numéro n'est lié à aucun compte client."}`;
     const r = await repondreIA(systeme, fusionner(historique));
     if (r) {
       await boutons(conv, r, [{ id: "MENU", titre: "Menu" }, { id: "EQUIPE", titre: "Parler à l'équipe" }]);

@@ -1,6 +1,6 @@
 /**
  * GET  /api/admin/veille — Abonnés, avis collectés, état de WhatsApp
- * POST /api/admin/veille — activer | suspendre | ajouter_avis | supprimer_avis | lancer | tester_whatsapp
+ * POST /api/admin/veille — activer | suspendre | ajouter_avis | supprimer_avis | lire_avis | lancer | tester_whatsapp
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
@@ -14,8 +14,9 @@ import { MODELES_WHATSAPP, dernierEchecWhatsApp, envoyerModele, whatsappAutomati
 import { SECTEUR_VEILLE, TYPES_VEILLE } from "@/lib/veille/criteres";
 import { dateFr, distribuer, executerVeille, tablesAbsentes } from "@/lib/veille/moteur";
 import { enregistrerAvis } from "@/lib/veille/sources";
+import { lireAvis, pdfAvis } from "@/lib/avis-lecture";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 async function admin() {
   const s = await getServerSession(authOptions);
@@ -32,6 +33,7 @@ const schema = z.discriminatedUnion("action", [
     lien: z.string().url().max(500).optional().nullable().or(z.literal("")), financement: txt(0, 200).optional().nullable(),
   }),
   z.object({ action: z.literal("supprimer_avis"), id: z.string().min(1) }),
+  z.object({ action: z.literal("lire_avis"), id: z.string().min(1), refaire: z.boolean().optional() }),
   z.object({ action: z.literal("lancer") }),
   z.object({ action: z.literal("tester_whatsapp"), numero: z.string().min(8).max(30) }),
 ]);
@@ -117,6 +119,11 @@ export async function POST(req: NextRequest) {
       case "supprimer_avis": {
         await prisma.avisMarche.delete({ where: { id: a.id } });
         return NextResponse.json({ ok: true, message: "Avis supprimé." });
+      }
+      case "lire_avis": {
+        const avis = await prisma.avisMarche.findUniqueOrThrow({ where: { id: a.id } });
+        const lecture = await lireAvis(avis, { refaire: a.refaire });
+        return lecture ? NextResponse.json({ ok: true, message: "Avis lu.", lecture, pdf: pdfAvis(avis) }) : NextResponse.json({ error: "L'avis n'a pas pu être lu.", pdf: pdfAvis(avis) }, { status: 502 });
       }
       case "lancer": {
         const r = await executerVeille();

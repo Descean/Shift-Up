@@ -1,7 +1,7 @@
 /**
  * GET  /api/admin/whatsapp            — conversations (les plus récentes d'abord)
  * GET  /api/admin/whatsapp?id=…       — messages d'une conversation (marquée lue)
- * POST /api/admin/whatsapp            — repondre { id, texte } | prendre_main { id } | rendre_main { id }
+ * POST /api/admin/whatsapp            — repondre { id, texte } | prendre_main { id } | rendre_main { id } | coursier { nom, numero }
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
@@ -11,6 +11,8 @@ import prisma from "@/lib/prisma";
 import { repondreEquipe } from "@/lib/whatsapp-assistant";
 import { whatsappAutomatique } from "@/lib/whatsapp";
 import { iaDisponible } from "@/lib/ia";
+import { enregistrerCoursier, lireCoursier } from "@/lib/avis-demande";
+import { numeroInternational } from "@/lib/whatsapp-lien";
 
 async function admin() {
   const s = await getServerSession(authOptions);
@@ -22,12 +24,14 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("repondre"), id: z.string().min(1), texte: z.string().trim().min(1).max(4000) }),
   z.object({ action: z.literal("prendre_main"), id: z.string().min(1) }),
   z.object({ action: z.literal("rendre_main"), id: z.string().min(1) }),
+  z.object({ action: z.literal("coursier"), nom: z.string().trim().max(60), numero: z.string().trim().max(30) }),
 ]);
 
 export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
   const config = {
     automatique: whatsappAutomatique(), webhook: Boolean(process.env.WHATSAPP_VERIFY_TOKEN), signature: Boolean(process.env.WHATSAPP_APP_SECRET), ia: iaDisponible(),
+    coursier: await lireCoursier(),
     urlWebhook: `${(process.env.NEXT_PUBLIC_APP_URL ?? "https://www.shiftup.bj").replace(/\/$/, "")}/api/whatsapp/webhook`,
   };
   try {
@@ -68,6 +72,12 @@ export async function POST(req: NextRequest) {
       if (!r.ok) return NextResponse.json({ error: r.erreur }, { status: 409 });
       await prisma.auditLog.create({ data: { userId: session.user.id, action: "WHATSAPP_REPONSE_EQUIPE", entity: "ConversationWhatsApp", entityId: a.id } });
       return NextResponse.json({ ok: true, message: "Message envoyé." });
+    }
+    if (a.action === "coursier") {
+      const numero = a.numero ? numeroInternational(a.numero) : "";
+      if (numero === null) return NextResponse.json({ error: "Numéro invalide." }, { status: 422 });
+      await enregistrerCoursier({ nom: a.nom, numero });
+      return NextResponse.json({ ok: true, message: numero ? "Coursier enregistré : les demandes de retrait lui sont adressées." : "Sans coursier, les demandes de retrait arrivent à l'équipe." });
     }
     await prisma.conversationWhatsApp.update({ where: { id: a.id }, data: { humainJusquau: a.action === "prendre_main" ? new Date(Date.now() + 24 * 3600_000) : null } });
     return NextResponse.json({ ok: true, message: a.action === "prendre_main" ? "Vous avez la main : l'assistant ne répond plus pendant 24 h." : "L'assistant reprend la conversation." });
