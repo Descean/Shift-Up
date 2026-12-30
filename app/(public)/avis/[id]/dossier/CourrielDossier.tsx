@@ -4,20 +4,19 @@ import Link from "next/link";
 
 type Props = {
   avis: { id: string; reference: string; objet: string; autorite: string | null; limite: string | null; prix: string | null };
-  courriel: string | null; siteOfficiel: string | null; retrait: string[]; copie: string;
+  courriel: string | null; siteOfficiel: string | null; retrait: string[];
   depart: { nom: string; entreprise: string; telephone: string };
 };
 
 const champ = "w-full border border-gray-300 rounded-xl px-4 py-3 text-base text-primary bg-white focus:outline-none focus:ring-2 focus:ring-accent";
 const bouton = "inline-flex items-center justify-center min-h-[48px] rounded-xl px-6 py-3 font-semibold text-center";
 
-function ecrire(p: Props, v: { nom: string; entreprise: string; telephone: string }, enCopie: boolean) {
+function ecrire(p: Props, v: { nom: string; entreprise: string; telephone: string }) {
   const payant = p.avis.prix && !/gratuit/i.test(p.avis.prix);
   return [
     "Madame, Monsieur,",
     `${v.entreprise.trim() ? `L'entreprise ${v.entreprise.trim()}` : "Notre entreprise"} souhaite participer à l'appel à concurrence référence ${p.avis.reference}, relatif à : ${p.avis.objet}`,
     `Nous vous prions de bien vouloir nous transmettre le dossier complet par courriel, en réponse à ce message.${payant ? " Merci de nous indiquer comment régler le prix du dossier." : ""}`,
-    enCopie ? "Le cabinet SHIFT UP, en copie, nous accompagne. Merci de répondre à tous." : null,
     v.telephone.trim() ? `Vous pouvez nous joindre au ${v.telephone.trim()}.` : null,
     ["Cordialement,", v.nom.trim(), v.entreprise.trim()].filter(Boolean).join("\n"),
   ].filter(Boolean).join("\n\n");
@@ -25,18 +24,16 @@ function ecrire(p: Props, v: { nom: string; entreprise: string; telephone: strin
 
 export default function CourrielDossier(p: Props) {
   const [v, setV] = useState(p.depart);
-  const [enCopie, setEnCopie] = useState(true);
   const [copieFaite, setCopieFaite] = useState(false);
   const sujet = `Demande du dossier d'appel à concurrence ${p.avis.reference}`;
-  const texte = ecrire(p, v, enCopie);
+  const texte = ecrire(p, v);
   const enc = encodeURIComponent;
-  const cc = enCopie ? p.copie : "";
-  const mailto = `mailto:${p.courriel}?${cc ? `cc=${enc(cc)}&` : ""}subject=${enc(sujet)}&body=${enc(texte.replace(/\n/g, "\r\n"))}`;
-  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${enc(p.courriel ?? "")}${cc ? `&cc=${enc(cc)}` : ""}&su=${enc(sujet)}&body=${enc(texte)}`;
+  const mailto = `mailto:${p.courriel}?subject=${enc(sujet)}&body=${enc(texte.replace(/\n/g, "\r\n"))}`;
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${enc(p.courriel ?? "")}&su=${enc(sujet)}&body=${enc(texte)}`;
   const pret = v.nom.trim().length > 1 && v.entreprise.trim().length > 1;
 
   async function copier() {
-    try { await navigator.clipboard.writeText(`À : ${p.courriel}${cc ? `\nCopie : ${cc}` : ""}\nObjet : ${sujet}\n\n${texte}`); setCopieFaite(true); } catch { setCopieFaite(false); }
+    try { await navigator.clipboard.writeText(`À : ${p.courriel}\nObjet : ${sujet}\n\n${texte}`); setCopieFaite(true); } catch { setCopieFaite(false); }
   }
 
   const saisie = (cle: "nom" | "entreprise" | "telephone", label: string, type = "text", auto = "") => (
@@ -72,14 +69,9 @@ export default function CourrielDossier(p: Props) {
               <h2 className="font-syne font-bold text-2xl text-primary mb-5">Votre courriel</h2>
               <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-7 text-primary leading-relaxed break-words">
                 <p className="text-sm text-gray-700">À : <strong className="text-primary">{p.courriel}</strong></p>
-                {enCopie && <p className="text-sm text-gray-700 mt-1">Copie : {p.copie}</p>}
                 <p className="text-sm text-gray-700 mt-1">Objet : {sujet}</p>
                 <p className="whitespace-pre-wrap border-t border-gray-200 mt-4 pt-4">{texte}</p>
               </div>
-              <label className="flex gap-3 items-start mt-5 text-gray-700 leading-relaxed">
-                <input type="checkbox" checked={enCopie} onChange={(e) => { setEnCopie(e.target.checked); setCopieFaite(false); }} className="mt-1.5 w-5 h-5 accent-accent flex-shrink-0" />
-                <span>Mettre SHIFT UP en copie. Si l&apos;autorité répond à tous, nous recevons aussi le dossier et nous pouvons le lire avec vous.</span>
-              </label>
               {pret ? (
                 <div className="flex flex-col sm:flex-row flex-wrap gap-3 mt-6">
                   <a href={mailto} className={`${bouton} bg-primary text-white hover:bg-accent`}>Ouvrir ma messagerie</a>

@@ -2,8 +2,9 @@
  * lib/avis-lecture.ts — Lecture d'un avis officiel par l'IA.
  *
  * Les avis publiés sont le plus souvent des PDF scannés. L'IA lit les premières pages et en tire
- * un résumé, les lots, les conditions et la façon d'obtenir le dossier. Chaque avis n'est lu qu'une fois :
- * le résultat est gardé dans la table Reglage (clé « avis-lecture:<id> ») et refait si le PDF change.
+ * un résumé, les lots, les conditions et la façon d'obtenir le dossier. L'avis est lu quand
+ * un client l'ouvre pour la première fois ; le résultat est gardé dans la table Reglage (clé « avis-lecture:<id> »)
+ * jusqu'à la date limite de dépôt, prolongations comprises, et refait si le PDF change (addendum).
  * L'objet, la référence et la date limite viennent toujours du portail, jamais de l'IA.
  */
 import { z } from "zod";
@@ -162,20 +163,10 @@ export async function mediaAvis(a: AvisMarche): Promise<string | null> {
 
 export const avisOuverts = () => ({ OR: [{ dateLimite: { gt: new Date() } }, { dateLimite: null, datePublication: { gte: new Date(Date.now() - 30 * JOUR) } }] });
 
-/** Lit d'avance les nouveaux avis (tâche du matin), les plus récents d'abord. */
-export async function lireNouveauxAvis(max: number, finAvant: number) {
-  const bilan = { lus: 0, echecs: 0, restants: 0 };
-  if (!iaAnalyseDisponible()) return bilan;
-  const avis = (await prisma.avisMarche.findMany({ where: avisOuverts(), orderBy: { createdAt: "desc" }, take: 300 })).filter(pdfAvis);
-  const faits = new Set((await prisma.reglage.findMany({ where: { cle: { in: avis.map((a) => cle(a.id)) } }, select: { cle: true } })).map((r) => r.cle));
-  const nouveaux = avis.filter((a) => !faits.has(cle(a.id)));
-  const file = nouveaux.slice(0, max);
-  bilan.restants = nouveaux.length - file.length;
-  await Promise.all([0, 1, 2, 3].map(async () => {
-    while (file.length && Date.now() < finAvant) {
-      if (await lireAvis(file.shift()!)) bilan.lus++; else bilan.echecs++;
-    }
-  }));
-  bilan.restants += file.length;
-  return bilan;
+/** Efface les résumés des avis dont la date de dépôt est passée (une prolongation publiée repousse cette date). */
+export async function oublierAvisClos() {
+  const lus = await prisma.reglage.findMany({ where: { cle: { startsWith: "avis-lecture:" } }, select: { cle: true } });
+  if (!lus.length) return 0;
+  const ouverts = new Set((await prisma.avisMarche.findMany({ where: { AND: [{ id: { in: lus.map((l) => l.cle.slice("avis-lecture:".length)) } }, avisOuverts()] }, select: { id: true } })).map((a) => cle(a.id)));
+  return (await prisma.reglage.deleteMany({ where: { cle: { in: lus.map((l) => l.cle).filter((c) => !ouverts.has(c)) } } })).count;
 }

@@ -15,10 +15,6 @@
     {
       "path": "/api/cron/formations",
       "schedule": "30 6 * * *"
-    },
-    {
-      "path": "/api/cron/avis",
-      "schedule": "35 5 * * *"
     }
   ]
 }

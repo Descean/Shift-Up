@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { executerVeille } from "@/lib/veille/moteur";
+import { oublierAvisClos } from "@/lib/avis-lecture";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -16,5 +17,6 @@ export async function GET(req: NextRequest) {
   const debut = Date.now();
   const veille = await executerVeille();
   if (veille.erreurs.length) console.error("[cron/veille]", veille.erreurs);
-  return NextResponse.json({ ...veille, dureeMs: Date.now() - debut });
+  const resumesEffaces = await oublierAvisClos().catch((e) => { console.error("[cron/veille] résumés", e); return 0; });
+  return NextResponse.json({ ...veille, resumesEffaces, dureeMs: Date.now() - debut });
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { lectureConnue } from "@/lib/avis-lecture";
-import { accesDossier, COPIE_DOSSIER, lireLienDemande, retraitDossier } from "@/lib/avis-demande";
+import { accesDossier, lireLienDemande, retraitDossier } from "@/lib/avis-demande";
 import { numeroInternational } from "@/lib/whatsapp-lien";
 import CourrielDossier from "./CourrielDossier";
 
@@ -39,7 +39,6 @@ export default async function PageDemandeDossier({ params, searchParams }: Props
       courriel={acces.mode === "COURRIEL" ? acces.courriel : null}
       siteOfficiel={acces.mode === "EN_LIGNE" ? acces.url : null}
       retrait={retraitDossier(avis, lecture)}
-      copie={COPIE_DOSSIER}
       depart={{ nom: client?.name ?? "", entreprise: client?.clientProfile?.companyName ?? "", telephone: conv ? telephone(conv.numero) : "" }}
     />
   );

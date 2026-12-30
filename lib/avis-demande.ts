@@ -1,6 +1,7 @@
 /**
  * lib/avis-demande.ts — Demande du dossier d'appel à concurrence.
  * Le client reçoit sur WhatsApp un lien vers /avis/<id>/dossier : son courriel à l'autorité y est déjà écrit.
+ * SHIFT UP n'y figure pas : plusieurs clients peuvent demander le même dossier.
  * Le lien porte l'identifiant signé de sa conversation, pour reprendre son nom et son numéro.
  */
 import crypto from "crypto";
@@ -10,8 +11,6 @@ import type { Lecture } from "@/lib/avis-lecture";
 import { detailsAvis } from "@/lib/avis-lecture";
 
 const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "https://www.shiftup.bj").replace(/\/$/, "");
-/** Adresse de SHIFT UP mise en copie visible de la demande. */
-export const COPIE_DOSSIER = process.env.DOSSIERS_EMAIL ?? "contact@shiftup.bj";
 
 function signature(conv: string, avis: string) {
   const secret = process.env.NEXTAUTH_SECRET;

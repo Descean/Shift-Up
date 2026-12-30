@@ -200,6 +200,7 @@ const trouverAvis = (id: string) => prisma.avisMarche.findUnique({ where: { id }
 async function lectureAvec(conv: ConversationWhatsApp, a: AvisMarche) {
   const l = await lectureConnue(a);
   if (l !== undefined) return l;
+  if (a.dateLimite && a.dateLimite < new Date()) return null; // avis clos : plus de lecture
   await texte(conv, "Je lis l'avis officiel pour vous. Un instant…");
   return lireAvis(a);
 }
