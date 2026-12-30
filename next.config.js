@@ -37,10 +37,11 @@
  *   → Principe de moindre privilège (Article 21 Code du Numérique).
  */
 
-// Politique de sécurité du contenu. « cadres » : sites en plus autorisés dans un iframe.
-const csp = (cadres = "") => [
+// Politique de sécurité du contenu. « video » : ajoute le service vidéo Daily, pour les pages de la salle seulement.
+const DAILY = ["daily.co", "dailywebrtc.com", "dailywebrtc.net"];
+const csp = (video = false) => [
   // Scripts : notre domaine + Google (Analytics) + Stripe + hCaptcha
-  "script-src 'self' 'unsafe-inline' https://*.googletagmanager.com https://*.google-analytics.com https://js.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
+  `script-src 'self' 'unsafe-inline' https://*.googletagmanager.com https://*.google-analytics.com https://js.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com${video ? ` blob: ${DAILY.map((d) => `https://*.${d}`).join(" ")}` : ""}`,
   // Styles : notre domaine + Google Fonts + hCaptcha
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
   // Images : notre domaine + Google Analytics + Supabase + data: URIs (SVG inline)
@@ -48,11 +49,12 @@ const csp = (cadres = "") => [
   // Fonts : notre domaine + Google Fonts + fonts gstatic pour PDF invoices
   "font-src 'self' https://fonts.gstatic.com https://*.brevo.com",
   // Connexions fetch/WebSocket : notre domaine + APIs externes
-  "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.google.com https://*.supabase.co https://api.fedapay.com https://sandbox-api.fedapay.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com wss://*.brevo.com",
+  `connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.google.com https://*.supabase.co https://api.fedapay.com https://sandbox-api.fedapay.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com wss://*.brevo.com${video ? ` https://*.pluot.blue ${DAILY.map((d) => `https://*.${d} wss://*.${d}`).join(" ")}` : ""}`,
   // Iframes : Stripe + hCaptcha + documents du stockage (lecture des PDF dans l'espace monteur)
-  `frame-src 'self' https://*.supabase.co https://js.stripe.com https://hooks.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com${cadres}`,
+  "frame-src 'self' https://*.supabase.co https://js.stripe.com https://hooks.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
   // Sons : notes vocales servies par le stockage
   "media-src 'self' blob: https://*.supabase.co",
+  ...(video ? ["worker-src 'self' blob:"] : []),
   // Toute ressource non couverte : uniquement notre domaine
   "default-src 'self'",
   // Bloque les formulaires qui soumettent vers des sites tiers non listés
@@ -141,13 +143,13 @@ const nextConfig = {
           },
         ],
       },
-      // Pages de la salle vidéo : la caméra, le micro et le partage d'écran y sont permis, dans le cadre
-      // de Daily seulement (frame-src). Le lien personnel ne part vers aucun autre site (no-referrer).
+      // Pages de la salle vidéo : la caméra, le micro et le partage d'écran y sont permis, ainsi que
+      // le service vidéo. Le lien personnel ne part vers aucun autre site (no-referrer).
       ...["/ma-formation/:jeton", "/dashboard/admin/formations/salle/:slug"].map((source) => ({
         source,
         headers: [
-          { key: "Content-Security-Policy", value: csp(" https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net") },
-          { key: "Permissions-Policy", value: "camera=*, microphone=*, display-capture=*, geolocation=(), payment=(self https://js.stripe.com)" },
+          { key: "Content-Security-Policy", value: csp(true) },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(self https://js.stripe.com)" },
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       })),

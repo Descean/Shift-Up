@@ -12,7 +12,7 @@ export interface FormationAdmin {
 type Seance = { jour: string; debut: string; fin: string; titre: string };
 type Brouillon = {
   slug: string; titre: string; description: string; lieu: string; prix: string; places: string;
-  isActive: boolean; lienVisio: string; clotureJour: string; clotureHeure: string; seances: Seance[]; existe: boolean;
+  isActive: boolean; lienVisio: string; groupe: boolean; clotureJour: string; clotureHeure: string; seances: Seance[]; existe: boolean;
 };
 
 // Le Bénin est à GMT+1 toute l'année : les heures saisies sont des heures du Bénin
@@ -23,7 +23,7 @@ const local = (iso: string) => new Date(new Date(iso).getTime() + 3_600_000).toI
 const MODELE_2027: Brouillon = {
   existe: false, slug: "montage-dossiers-2027", titre: "Montage de dossiers d'appels d'offres",
   description: "Nouvelle année, nouveau métier : montez des dossiers d'appels d'offres et gagnez votre vie en 2027.",
-  lieu: "En ligne, par visioconférence", prix: "10500", places: "100", isActive: true, lienVisio: "",
+  lieu: "En ligne, par visioconférence", prix: "10500", places: "100", isActive: true, lienVisio: "", groupe: false,
   clotureJour: "2026-12-28", clotureHeure: "23:59",
   seances: [
     { jour: "2026-12-29", debut: "19:00", fin: "21:00", titre: "Lire le dossier d'appel d'offres et réunir les pièces" },
@@ -37,7 +37,7 @@ function depuis(f: FormationAdmin): Brouillon {
   const c = f.session?.cloture ? local(f.session.cloture) : "";
   return {
     existe: true, slug: f.slug, titre: f.titre, description: f.description ?? "", lieu: f.lieu, prix: String(f.prixFCFA), places: String(f.placesMax),
-    isActive: f.isActive, lienVisio: f.session?.lienVisio ?? "", clotureJour: c.slice(0, 10), clotureHeure: c.slice(11, 16) || "23:59",
+    isActive: f.isActive, lienVisio: f.session?.lienVisio ?? "", groupe: f.session?.vue === "groupe", clotureJour: c.slice(0, 10), clotureHeure: c.slice(11, 16) || "23:59",
     seances: (f.session?.seances ?? []).map((s) => ({ jour: local(s.debut).slice(0, 10), debut: local(s.debut).slice(11, 16), fin: local(s.fin).slice(11, 16), titre: s.titre })),
   };
 }
@@ -76,7 +76,7 @@ export default function SessionsFormation({ formations, salle, onChange }: { for
       action: "enregistrer", slug: b.slug, titre: b.titre, description: b.description, lieu: b.lieu,
       prixFCFA: Number(b.prix), placesMax: Number(b.places), isActive: b.isActive,
       session: {
-        enLigne: true, lienVisio: b.lienVisio.trim(),
+        enLigne: true, lienVisio: b.lienVisio.trim(), vue: b.groupe ? "groupe" : "formateur",
         cloture: b.clotureJour ? versIso(b.clotureJour, b.clotureHeure || "23:59") : null,
         seances: b.seances.map((s) => ({ debut: versIso(s.jour, s.debut), fin: versIso(s.jour, s.fin), titre: s.titre })),
       },
@@ -145,6 +145,7 @@ export default function SessionsFormation({ formations, salle, onChange }: { for
             <Libelle t="À"><input type="time" className={champ} value={b.clotureHeure} onChange={(e) => maj({ clotureHeure: e.target.value })} /></Libelle>
             <Libelle t="Lien vidéo extérieur (vide : salle du site)"><input type="url" placeholder="https://" className={champ} value={b.lienVisio} onChange={(e) => maj({ lienVisio: e.target.value })} /></Libelle>
           </div>
+          <label className="flex items-center gap-2 text-sm text-primary"><input type="checkbox" checked={!b.groupe} onChange={(e) => maj({ groupe: !e.target.checked })} /> Dans la salle vidéo, les participants ne voient que le formateur (ils entendent ceux qui parlent)</label>
           <label className="flex items-center gap-2 text-sm text-primary"><input type="checkbox" checked={b.isActive} onChange={(e) => maj({ isActive: e.target.checked })} /> Page visible et inscriptions ouvertes</label>
           <div className="flex gap-2">
             <button type="submit" disabled={occupe} className={`${bouton} bg-primary text-white`}>{occupe ? "Enregistrement…" : "Enregistrer"}</button>

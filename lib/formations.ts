@@ -15,6 +15,8 @@ export const schemaSession = z.object({
   seances: z.array(z.object({ debut: z.string().datetime(), fin: z.string().datetime(), titre: z.string().trim().max(160).default("") })).min(1).max(20),
   cloture: z.string().datetime().nullable().default(null),
   lienVisio: z.union([z.string().trim().url().startsWith("https://"), z.literal("")]).default(""),
+  /** Ce que voit un participant dans la salle vidéo : le formateur seul (par défaut), ou tout le groupe. */
+  vue: z.enum(["formateur", "groupe"]).default("formateur"),
 });
 export type SessionFormation = z.infer<typeof schemaSession>;
 

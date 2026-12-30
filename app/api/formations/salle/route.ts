@@ -53,5 +53,5 @@ async function entrer(f: { slug: string; placesMax: number }, personne: { id?: s
   const finSalle = Math.max(...session.seances.map((x) => new Date(x.fin).getTime())) + MARGE_SALLE;
   // Le formateur peut entrer la veille pour essayer : son accès dure au moins trois heures
   const finAcces = personne.formateur ? Math.min(finSalle, Math.max(s.ferme, maintenant + 3 * 3_600_000)) : s.ferme;
-  return NextResponse.json(await ouvrirSalle({ slug: f.slug, places: f.placesMax + 2, finSalle, finAcces, personne }));
+  return NextResponse.json(await ouvrirSalle({ slug: f.slug, places: f.placesMax + 2, finSalle, finAcces, vue: session.vue, personne }));
 }
