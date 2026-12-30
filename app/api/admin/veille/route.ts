@@ -14,7 +14,7 @@ import { MODELES_WHATSAPP, dernierEchecWhatsApp, envoyerModele, whatsappAutomati
 import { SECTEUR_VEILLE, TYPES_VEILLE } from "@/lib/veille/criteres";
 import { dateFr, distribuer, executerVeille, tablesAbsentes } from "@/lib/veille/moteur";
 import { enregistrerAvis } from "@/lib/veille/sources";
-import { lireAvis, pdfAvis } from "@/lib/avis-lecture";
+import { echecLecture, lireAvis, pdfAvis } from "@/lib/avis-lecture";
 
 export const maxDuration = 300;
 
@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
       case "lire_avis": {
         const avis = await prisma.avisMarche.findUniqueOrThrow({ where: { id: a.id } });
         const lecture = await lireAvis(avis, { refaire: a.refaire });
-        return lecture ? NextResponse.json({ ok: true, message: "Avis lu.", lecture, pdf: pdfAvis(avis) }) : NextResponse.json({ error: "L'avis n'a pas pu être lu.", pdf: pdfAvis(avis) }, { status: 502 });
+        return lecture ? NextResponse.json({ ok: true, message: "Avis lu.", lecture, pdf: pdfAvis(avis) }) : NextResponse.json({ error: `L'avis n'a pas pu être lu : ${(await echecLecture(avis.id)) ?? "cause inconnue"}.`, pdf: pdfAvis(avis) }, { status: 502 });
       }
       case "lancer": {
         const r = await executerVeille();

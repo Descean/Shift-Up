@@ -141,6 +141,9 @@ export async function lireAvis(a: AvisMarche, { refaire = false } = {}): Promise
   }
 }
 
+/** Cause du dernier échec de lecture (administration). */
+export const echecLecture = async (id: string) => (await lireStock(id))?.echec ?? null;
+
 /** PDF de l'avis déposé chez WhatsApp, prêt à être envoyé (null si impossible). */
 export async function mediaAvis(a: AvisMarche): Promise<string | null> {
   const pdf = pdfAvis(a);
