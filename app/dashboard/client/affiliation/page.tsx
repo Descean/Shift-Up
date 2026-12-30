@@ -13,7 +13,7 @@ type Donnees = {
   amenes: { nom: string; date: string; gain: number }[];
   versements: { id: string; date: string; montant: number; statut: string; note: string | null }[];
 };
-const F = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} F`;
+const F = (n: number) => `${Math.round(n).toLocaleString("fr-FR")}\u00a0F`;
 const ETATS = { attente: "Dossier en cours", disponible: "Disponible", annule: "Dossier annulé" };
 const STATUTS: Record<string, string> = { PENDING: "Demandé", PROCESSING: "En cours", PAID: "Versé", REJECTED: "Refusé" };
 const carte = "rounded-2xl border border-su-lavande bg-white p-5 shadow-sm";
@@ -84,8 +84,8 @@ export default function Affiliation() {
       <div className={carte}>
         <h2 className="font-bold text-su-nuit">Votre commission selon le dossier</h2>
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[430px] text-left text-sm text-gray-700">
-            <thead><tr className="border-b border-su-lavande text-su-nuit"><th className="py-2 pr-3 font-semibold">Frais de montage</th><th className="py-2 pr-3 font-semibold">Vous avez amené le client</th><th className="py-2 font-semibold">Il a été amené par quelqu&apos;un que vous avez invité</th></tr></thead>
+          <table className="w-full text-left align-top text-sm text-gray-700">
+            <thead><tr className="border-b border-su-lavande text-su-nuit"><th className="py-2 pr-3 font-semibold">Frais de montage</th><th className="py-2 pr-3 font-semibold">Vous avez amené le client</th><th className="py-2 font-semibold">Amené par une personne que vous avez invitée</th></tr></thead>
             <tbody>
               {regles.tranches.map((t, i) => {
                 const fin = regles.tranches[i + 1]?.des, ex = t.des || Math.min(50_000, fin ?? 50_000), p = partager(regles, ex, ex);
@@ -93,8 +93,8 @@ export default function Affiliation() {
                 return (
                   <tr key={t.des} className="border-b border-su-lavande/60 last:border-0">
                     <td className="py-2 pr-3">{t.des ? (fin ? `De ${F(t.des)} à moins de ${F(fin)}` : `${F(t.des)} et plus`) : fin ? `Moins de ${F(fin)}` : "Tous les dossiers"}</td>
-                    <td className="py-2 pr-3"><strong>{pc(t.taux * (1 - regles.partParrain))}</strong>, soit {F(p.direct)} pour {F(ex)}</td>
-                    <td className="py-2"><strong>{pc(t.taux * regles.partParrain)}</strong>, soit {F(p.parrain)}</td>
+                    <td className="py-2 pr-3"><strong>{pc(t.taux * (1 - regles.partParrain))}</strong><span className="hidden sm:inline">, soit</span> <span className="block sm:inline">{F(p.direct)} pour {F(ex)}</span></td>
+                    <td className="py-2"><strong>{pc(t.taux * regles.partParrain)}</strong><span className="hidden sm:inline">, soit</span> <span className="block sm:inline">{F(p.parrain)}</span></td>
                   </tr>
                 );
               })}
