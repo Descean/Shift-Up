@@ -10,7 +10,7 @@ import prisma from "@/lib/prisma";
 import { isSafe } from "@/lib/validation";
 import { sendVeilleStatutClient } from "@/lib/email";
 import { envoyer } from "@/lib/prestations";
-import { MODELES_WHATSAPP, envoyerModele, whatsappAutomatique } from "@/lib/whatsapp";
+import { MODELES_WHATSAPP, dernierEchecWhatsApp, envoyerModele, whatsappAutomatique } from "@/lib/whatsapp";
 import { SECTEUR_VEILLE, TYPES_VEILLE } from "@/lib/veille/criteres";
 import { dateFr, distribuer, executerVeille, tablesAbsentes } from "@/lib/veille/moteur";
 import { enregistrerAvis } from "@/lib/veille/sources";
@@ -41,7 +41,7 @@ const indisponible = () => NextResponse.json({ error: "Tables de la veille absen
 export async function GET(req: NextRequest) {
   if (!(await admin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
-  const whatsapp = { automatique: whatsappAutomatique(), alertesEquipe: Boolean(process.env.ADMIN_WHATSAPP), modeles: MODELES_WHATSAPP };
+  const whatsapp = { automatique: whatsappAutomatique(), alertesEquipe: Boolean(process.env.ADMIN_WHATSAPP), modeles: MODELES_WHATSAPP, dernierEchec: await dernierEchecWhatsApp() };
   try {
     const now = new Date();
     const [abonnements, parSource, ouverts, dernier, avis] = await Promise.all([
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
 
   if (a.action === "tester_whatsapp") {
     const r = await envoyerModele(a.numero, "shiftup_alerte_equipe", ["Test", "votre configuration WhatsApp fonctionne", "https://www.shiftup.bj/dashboard/admin"]);
-    return r.ok ? NextResponse.json({ ok: true, message: "Message de test envoyé." }) : NextResponse.json({ error: `Échec : ${r.ignore ?? r.erreur}` }, { status: 502 });
+    return r.ok ? NextResponse.json({ ok: true, message: `Message de test envoyé au ${r.destinataire}.`, id: r.id }) : NextResponse.json({ error: `Échec : ${r.ignore ?? r.erreur}` }, { status: 502 });
   }
 
   try {

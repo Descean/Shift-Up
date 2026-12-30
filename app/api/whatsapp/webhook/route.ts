@@ -7,7 +7,7 @@
  *        que Meta ne renvoie la notification.
  */
 import { NextRequest, NextResponse, after } from "next/server";
-import { signatureMetaValide } from "@/lib/whatsapp";
+import { noterEchecWhatsApp, signatureMetaValide } from "@/lib/whatsapp";
 import { majStatut, traiterMessage } from "@/lib/whatsapp-assistant";
 
 export const maxDuration = 60;
@@ -31,7 +31,7 @@ type Valeur = {
     button?: { payload?: string; text?: string };
     image?: { caption?: string }; document?: { caption?: string; filename?: string }; audio?: unknown; location?: unknown;
   }[];
-  statuses?: { id: string; status: string }[];
+  statuses?: { id: string; status: string; recipient_id?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] }[];
 };
 
 export async function POST(req: NextRequest) {
@@ -45,7 +45,13 @@ export async function POST(req: NextRequest) {
   const valeurs = (corps.entry ?? []).flatMap((e) => (e.changes ?? []).map((c) => c.value).filter(Boolean)) as Valeur[];
   after(async () => {
     for (const v of valeurs) {
-      for (const s of v.statuses ?? []) await majStatut(s.id, s.status).catch((e) => console.error("[webhook] statut", e));
+      for (const s of v.statuses ?? []) {
+        await majStatut(s.id, s.status).catch((e) => console.error("[webhook] statut", e));
+        if (s.status === "failed") {
+          const e = s.errors?.[0];
+          await noterEchecWhatsApp({ numero: s.recipient_id ?? "", code: e?.code ?? null, motif: e?.error_data?.details ?? e?.message ?? e?.title ?? "motif non précisé" }).catch((x) => console.error("[webhook] échec", x));
+        }
+      }
       for (const m of v.messages ?? []) {
         const nom = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name ?? null;
         const choix = m.interactive?.button_reply ?? m.interactive?.list_reply;

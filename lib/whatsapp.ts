@@ -11,7 +11,7 @@
  * Alertes de l'équipe : numéro(s) dans ADMIN_WHATSAPP (séparés par des virgules).
  */
 import prisma from "@/lib/prisma";
-import { numeroInternational } from "@/lib/whatsapp-lien";
+import { ecrituresNumero } from "@/lib/whatsapp-lien";
 export { lienWhatsApp, numeroInternational } from "@/lib/whatsapp-lien";
 
 const API = (process.env.WHATSAPP_API_URL ?? "https://graph.facebook.com/v21.0").replace(/\/$/, "");
@@ -36,12 +36,43 @@ export const MODELES_WHATSAPP = {
 } as const;
 export type ModeleWhatsApp = keyof typeof MODELES_WHATSAPP;
 
-type Resultat = { ok: boolean; ignore?: string; erreur?: string };
+type Resultat = { ok: boolean; ignore?: string; erreur?: string; id?: string; destinataire?: string };
+
+/**
+ * Numéro à utiliser pour écrire à quelqu'un. Au Bénin, beaucoup de comptes WhatsApp sont restés
+ * enregistrés sous l'ancien numéro à 8 chiffres : si la personne nous a déjà écrit, on reprend
+ * exactement le numéro sous lequel WhatsApp la connaît.
+ */
+async function numeroDestinataire(numero: string): Promise<string | null> {
+  const ecritures = ecrituresNumero(numero);
+  if (ecritures.length < 2) return ecritures[0] ?? null;
+  try {
+    const conv = await prisma.conversationWhatsApp.findFirst({ where: { numero: { in: ecritures } }, orderBy: { dernierMessageLe: "desc" }, select: { numero: true } });
+    return conv?.numero ?? ecritures[0];
+  } catch {
+    return ecritures[0];
+  }
+}
+
+const CLE_ECHEC = "whatsapp_dernier_echec";
+export type EchecWhatsApp = { date: string; numero: string; code: number | null; motif: string };
+
+/** Garde le dernier échec de remise signalé par Meta, affiché dans la configuration WhatsApp. */
+export async function noterEchecWhatsApp(e: Omit<EchecWhatsApp, "date">) {
+  console.error("[whatsapp] non remis", e.numero, e.code, e.motif);
+  const valeur = { ...e, date: new Date().toISOString() };
+  await prisma.reglage.upsert({ where: { cle: CLE_ECHEC }, update: { valeur }, create: { cle: CLE_ECHEC, valeur } });
+}
+
+export async function dernierEchecWhatsApp(): Promise<EchecWhatsApp | null> {
+  const r = await prisma.reglage.findUnique({ where: { cle: CLE_ECHEC } }).catch(() => null);
+  return (r?.valeur as EchecWhatsApp | undefined) ?? null;
+}
 
 /** Envoi d'un modèle à un numéro (API Cloud). Sans configuration, ne fait rien. */
 export async function envoyerModele(numero: string, modele: ModeleWhatsApp, valeurs: string[]): Promise<Resultat> {
   if (!whatsappAutomatique()) return { ok: false, ignore: "non configuré" };
-  const to = numeroInternational(numero);
+  const to = await numeroDestinataire(numero);
   if (!to) return { ok: false, ignore: "numéro invalide" };
   try {
     const r = await fetch(`${API}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
@@ -61,7 +92,8 @@ export async function envoyerModele(numero: string, modele: ModeleWhatsApp, vale
       console.error("[whatsapp]", modele, r.status, e.slice(0, 500));
       return { ok: false, erreur: `HTTP ${r.status}` };
     }
-    return { ok: true };
+    const d = (await r.json().catch(() => ({}))) as { messages?: { id: string }[]; contacts?: { wa_id?: string }[] };
+    return { ok: true, id: d.messages?.[0]?.id, destinataire: d.contacts?.[0]?.wa_id ?? to };
   } catch (e) {
     console.error("[whatsapp]", modele, e);
     return { ok: false, erreur: (e as Error).message };

@@ -17,7 +17,7 @@ type Avis = { id: string; source: string; reference: string; objet: string; auto
 type Donnees = {
   indisponible?: boolean; abonnements: Abonnement[]; avis: Avis[];
   stats: { parSource: Record<string, number>; ouverts: number; derniereCollecte: string | null } | null;
-  whatsapp: { automatique: boolean; alertesEquipe: boolean; modeles: Record<string, { variables: readonly string[]; texte: string }> };
+  whatsapp: { automatique: boolean; alertesEquipe: boolean; dernierEchec?: { date: string; numero: string; code: number | null; motif: string } | null; modeles: Record<string, { variables: readonly string[]; texte: string }> };
 };
 
 const SOURCES: Record<string, string> = {
@@ -250,6 +250,11 @@ export default function AdminVeillePage() {
             ))}
           </div>
         </details>
+        {d.whatsapp.dernierEchec && (
+          <p className="text-xs text-red-700">
+            Dernier message non remis : {new Date(d.whatsapp.dernierEchec.date).toLocaleString("fr-FR")}, au {d.whatsapp.dernierEchec.numero} — {d.whatsapp.dernierEchec.motif}{d.whatsapp.dernierEchec.code ? ` (code ${d.whatsapp.dernierEchec.code})` : ""}
+          </p>
+        )}
         {d.whatsapp.automatique && (
           <div className="flex gap-2 max-w-md">
             <input value={test} onChange={(e) => setTest(e.target.value)} placeholder="Votre numéro WhatsApp" aria-label="Numéro de test" className={champ} />

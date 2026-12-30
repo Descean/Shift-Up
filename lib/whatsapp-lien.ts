@@ -16,6 +16,13 @@ export function numeroInternational(brut?: string | null): string | null {
   return /^\d{9,15}$/.test(n) ? n : null;
 }
 
+/** Les deux écritures d'un même numéro béninois : nouvelle (229 01 XX…) et ancienne (229 XX…). */
+export function ecrituresNumero(numero: string): string[] {
+  const n = numeroInternational(numero);
+  if (!n) return [];
+  return /^22901\d{8}$/.test(n) ? [n, `229${n.slice(5)}`] : [n];
+}
+
 /** Lien wa.me qui ouvre WhatsApp avec le message déjà écrit. */
 export function lienWhatsApp(numero: string | null | undefined, texte: string) {
   const n = numeroInternational(numero);
