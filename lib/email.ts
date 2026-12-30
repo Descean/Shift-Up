@@ -384,6 +384,18 @@ export async function sendPaiementAdmin({ clientName, clientEmail, serviceName, 
   return resend.emails.send({ from: FROM, to: ADMIN_DEST, replyTo: clientEmail, subject: `[SHIFT UP] Paiement reçu — ${clientName} — ${f(montant)} XOF`, html: baseLayout(content, "Paiement reçu") });
 }
 
+/** Admin : alerte simple (inscription commencée, paiement échoué…). Répondre au courriel écrit au client. */
+export async function sendAlerteAdmin({ titre, texte, lignes = [], lien, repondreA }: {
+  titre: string; texte: string; lignes?: [string, string][]; lien: string; repondreA?: string;
+}) {
+  const content = `
+    <h2 style="color:#192338;font-size:20px;margin:0 0 12px;">${esc(titre)}</h2>
+    <p style="color:#555;line-height:1.6;margin:0 0 16px;">${esc(texte)}</p>
+    ${lignes.length ? `<table style="width:100%;border-collapse:collapse;">${lignes.map(([k, v]) => `<tr><td style="padding:8px 0;color:#777;font-size:14px;width:35%;">${esc(k)}</td><td style="padding:8px 0;font-weight:600;color:#333;">${esc(v)}</td></tr>`).join("")}</table>` : ""}
+    ${btn("Ouvrir dans l'espace →", `${APP_URL}${lien}`)}`;
+  return resend.emails.send({ from: FROM, to: ADMIN_DEST, ...(repondreA ? { replyTo: repondreA } : {}), subject: `[SHIFT UP] ${titre}`, html: baseLayout(content, esc(titre)) });
+}
+
 // ─── Emails formations ────────────────────────────────────────────────────────
 
 const listeSeances = (seances: { date: string; titre: string }[]) =>

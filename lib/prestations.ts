@@ -11,6 +11,7 @@ import { messageSysteme } from "@/lib/fil";
 import { crediterMonteur } from "@/lib/monteurs";
 import { lireTarifs } from "@/lib/reglages";
 import prisma from "@/lib/prisma";
+import { alerterEquipe } from "@/lib/alertes";
 import { alerterEquipeWhatsApp } from "@/lib/whatsapp";
 import { getPhaseTemplates } from "@/lib/service-templates";
 import { sendPaiementAdmin } from "@/lib/email";
@@ -53,6 +54,27 @@ export async function envoyer(label: string, envois: Promise<unknown>[]) {
 }
 
 const STATUTS_AVANT_DEMARRAGE = ["EN_ATTENTE", "DEVIS_ENVOYE", "EN_ATTENTE_PAIEMENT"];
+
+/** Paiement refusé, annulé ou expiré : marqué « échoué » et signalé à l'équipe, une seule fois. */
+export async function echecPaiement(paymentId: string, motif: string) {
+  const { count } = await prisma.payment.updateMany({ where: { id: paymentId, status: "PENDING" }, data: { status: "FAILED" } });
+  if (!count) return;
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    include: { prestation: { include: { client: { select: { name: true, email: true, phone: true } }, service: { select: { title: true } } } } },
+  });
+  if (!payment) return;
+  const p = payment.prestation;
+  const client = p.client.name ?? p.client.email ?? "Client";
+  const telephone = p.phone ?? p.client.phone;
+  const montant = `${Math.round(payment.amount).toLocaleString("fr-FR")} FCFA`;
+  await alerterEquipe({
+    type: "PAIEMENT", titre: `Paiement non abouti — ${client}`,
+    texte: `${nomService(p)} (${montant}) : ${motif}.${telephone ? ` Appelez le client au ${telephone}.` : ""}`,
+    lignes: [["Client", client], ["Téléphone", telephone ?? "non renseigné"], ["E-mail", p.client.email ?? "non renseigné"], ["Service", nomService(p)], ["Montant", montant]],
+    lien: "/dashboard/admin/prestations", repondreA: p.client.email ?? undefined,
+  });
+}
 
 /**
  * Confirme un paiement vérifié auprès du prestataire. Idempotent : un second appel ne fait rien.

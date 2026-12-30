@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { confirmerPaiement } from "@/lib/prestations";
-import { confirmerParTransaction, signatureFedaPayValide } from "@/lib/formations-serveur";
+import { confirmerPaiement, echecPaiement } from "@/lib/prestations";
+import { confirmerParTransaction, motifEchec, PAYES, signatureFedaPayValide } from "@/lib/formations-serveur";
 import type { Payment, Prestation } from "@prisma/client";
 
 /**
@@ -83,8 +83,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect(new URL(`${appUrl}/paiement/echec?type=service&reason=verify_failed`));
     }
 
-    if (verifiedStatus !== "approved") {
-      await prisma.payment.update({ where: { id: payment.id }, data: { status: "FAILED" } });
+    if (!PAYES.includes(verifiedStatus)) {
+      // Encore « pending » : rien n'est perdu, le webhook serveur donnera la suite
+      const motif = motifEchec(verifiedStatus);
+      if (motif) after(() => echecPaiement(payment.id, motif));
       return NextResponse.redirect(new URL(`${appUrl}/paiement/echec?type=service&reason=${verifiedStatus || "declined"}`));
     }
 
@@ -153,10 +155,11 @@ export async function POST(req: NextRequest) {
     // Ne jamais se fier au statut du payload — revérifier systématiquement auprès de l'API FedaPay
     const verifiedStatus = await verifyFedapayTransaction(String(entity.id));
 
-    if (verifiedStatus === "approved") {
+    if (verifiedStatus && PAYES.includes(verifiedStatus)) {
       await confirmPayment(payment);
-    } else if (verifiedStatus === "declined" || verifiedStatus === "canceled") {
-      await prisma.payment.update({ where: { id: payment.id }, data: { status: "FAILED" } });
+    } else {
+      const motif = verifiedStatus ? motifEchec(verifiedStatus) : undefined;
+      if (motif) await echecPaiement(payment.id, motif);
     }
     // Autre statut (ex: "pending") ou vérification impossible → on ne change rien, FedaPay renverra l'événement plus tard
 

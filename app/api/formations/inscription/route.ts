@@ -1,10 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
 import { finInscriptions, NON_PRECISE } from "@/lib/formations";
-import { lireSession } from "@/lib/formations-serveur";
+import { lireSession, signalerEchec, signalerInscription } from "@/lib/formations-serveur";
 
 // trim AVANT min() : rejette les champs composés uniquement d'espaces
 // .max() → .transform(trim) → .pipe(min) garantit l'ordre correct des validations
@@ -134,6 +134,7 @@ export async function POST(req: NextRequest) {
 
     if (!txRes.ok) {
       console.error("FedaPay create error:", JSON.stringify(txData));
+      after(() => signalerEchec(inscription, formation.titre, "la page de paiement FedaPay n'a pas pu s'ouvrir"));
       await prisma.formationInscription.delete({ where: { id: inscription.id } });
       return NextResponse.json({ error: "Erreur FedaPay : " + (txData.message ?? "réponse invalide") }, { status: 502 });
     }
@@ -144,6 +145,7 @@ export async function POST(req: NextRequest) {
 
     if (!fedapayId || !checkoutUrl) {
       console.error("FedaPay réponse incomplète:", JSON.stringify(txData));
+      after(() => signalerEchec(inscription, formation.titre, "la page de paiement FedaPay n'a pas pu s'ouvrir"));
       await prisma.formationInscription.delete({ where: { id: inscription.id } });
       return NextResponse.json({ error: "Réponse FedaPay incomplète." }, { status: 502 });
     }
@@ -153,6 +155,9 @@ export async function POST(req: NextRequest) {
       where: { id: inscription.id },
       data: { transactionRef: String(fedapayId) },
     });
+
+    // Après la réponse : la personne n'attend pas l'envoi des alertes pour arriver sur la page de paiement
+    after(() => signalerInscription(inscription, formation.titre));
 
     return NextResponse.json({ inscriptionId: inscription.id, reference, checkoutUrl });
   } catch (err) {

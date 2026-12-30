@@ -1,6 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { confirmerInscription, transactionFedaPay } from "@/lib/formations-serveur";
+import { confirmerInscription, echecInscription, motifEchec, PAYES, transactionFedaPay } from "@/lib/formations-serveur";
 
 /**
  * GET /api/formations/webhook/fedapay?inscriptionId={id}&status=…&id={transaction}
@@ -29,8 +29,9 @@ export async function GET(req: NextRequest) {
 
     const tx = await transactionFedaPay(transactionId);
     if (!tx || tx.status === "pending") return aller(`${page}?attente=1&ref=${ins.reference}`);
-    if (tx.status !== "approved" || tx.amount < ins.montantPaye) {
-      await prisma.formationInscription.updateMany({ where: { id: ins.id, status: "EN_ATTENTE_PAIEMENT" }, data: { status: "ANNULEE" } });
+    if (!PAYES.includes(tx.status) || tx.amount < ins.montantPaye) {
+      const motif = motifEchec(tx.status) ?? `statut FedaPay « ${tx.status || "inconnu"} »`;
+      after(() => echecInscription(ins.id, motif));
       return aller(`${page}?echec=1`);
     }
     await confirmerInscription(ins.id);

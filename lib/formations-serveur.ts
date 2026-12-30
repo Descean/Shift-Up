@@ -2,6 +2,7 @@ import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { cleSession, dateSeance, schemaSession, FUSEAU, type SessionFormation } from "@/lib/formations";
 import { sendFormationReceipt, sendFormationInscriptionAdmin, sendFormationLien } from "@/lib/email";
+import { alerterEquipe } from "@/lib/alertes";
 import { alerterEquipeWhatsApp, envoyerModele } from "@/lib/whatsapp";
 
 const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "https://www.shiftup.bj").replace(/\/$/, "");
@@ -20,6 +21,15 @@ export async function transactionFedaPay(id: string): Promise<{ status: string; 
   const tx = (await r.json())["v1/transaction"];
   return tx ? { status: String(tx.status ?? ""), amount: Number(tx.amount ?? 0) } : null;
 }
+
+/** « transferred » : payé, puis reversé sur le compte de SHIFT UP. */
+export const PAYES = ["approved", "transferred"];
+const ECHOUES: Record<string, string> = {
+  canceled: "le paiement a été annulé avant la fin",
+  declined: "le paiement a été refusé par l'opérateur",
+  expired: "le délai de paiement est dépassé",
+};
+export const motifEchec = (statut: string): string | undefined => ECHOUES[statut];
 
 /** Signature FedaPay : en-tête « t=<horodatage>,s=<hmac> », HMAC-SHA256 de « horodatage.corps ». */
 export function signatureFedaPayValide(brut: string, entete: string | null, secret: string, tolerance = 300) {
@@ -50,8 +60,61 @@ export async function confirmerInscription(id: string) {
   return ins;
 }
 
+type Coordonnees = { prenom: string; nom: string; email: string; telephone: string; reference: string; montantPaye: number };
+const lignesInscrit = (i: Coordonnees, formation: string): [string, string][] => [
+  ["Participant", `${i.prenom} ${i.nom}`], ["Téléphone", i.telephone], ["E-mail", i.email],
+  ["Formation", formation], ["Montant", `${i.montantPaye.toLocaleString("fr-FR")} FCFA`], ["Référence", i.reference],
+];
+
+/** Prévient l'équipe dès qu'une personne remplit le formulaire, avant même qu'elle ait payé. */
+export function signalerInscription(i: Coordonnees, formation: string) {
+  return alerterEquipe({
+    type: "DEMANDE", titre: `Inscription commencée — ${i.prenom} ${i.nom}`,
+    texte: `${i.prenom} ${i.nom} (${i.telephone}) s'inscrit à « ${formation} » et arrive sur la page de paiement.`,
+    lignes: lignesInscrit(i, formation), lien: "/dashboard/admin/formations", repondreA: i.email,
+  });
+}
+
+/** Prévient l'équipe d'un paiement qui n'a pas abouti, avec de quoi rappeler la personne. */
+export function signalerEchec(i: Coordonnees, formation: string, motif: string) {
+  return alerterEquipe({
+    type: "PAIEMENT", titre: `Paiement non abouti — ${i.prenom} ${i.nom}`,
+    texte: `Inscription à « ${formation} » : ${motif}. Appelez ${i.prenom} ${i.nom} au ${i.telephone} pour savoir ce qui l'a bloqué.`,
+    lignes: lignesInscrit(i, formation), lien: "/dashboard/admin/formations", repondreA: i.email,
+  });
+}
+
 /**
- * Événement FedaPay reçu par un webhook : confirme l'inscription liée à la transaction, s'il y en a une.
+ * Paiement échoué : l'inscription passe en « Annulée » et l'équipe est prévenue, une seule fois.
+ * Si la personne réussit ensuite à payer, confirmerInscription la rétablit.
+ */
+export async function echecInscription(id: string, motif: string) {
+  const { count } = await prisma.formationInscription.updateMany({ where: { id, status: "EN_ATTENTE_PAIEMENT" }, data: { status: "ANNULEE" } });
+  if (!count) return;
+  const ins = await chargerInscription(id);
+  if (ins) await signalerEchec(ins, ins.formation.titre, motif);
+}
+
+/**
+ * Rattrapage quotidien : relit chez FedaPay les inscriptions restées « en attente », au cas où
+ * le webhook n'est pas arrivé (paiement reçu ou échoué sans que le site l'ait su).
+ */
+export async function rattraperInscriptions() {
+  const maintenant = Date.now();
+  const attente = await prisma.formationInscription.findMany({
+    where: { status: "EN_ATTENTE_PAIEMENT", transactionRef: { not: null }, createdAt: { gte: new Date(maintenant - 30 * 86_400_000), lte: new Date(maintenant - 30 * 60_000) } },
+    select: { transactionRef: true }, orderBy: { createdAt: "desc" }, take: 100,
+  });
+  let relues = 0;
+  for (const { transactionRef } of attente) {
+    try { if ((await confirmerParTransaction(transactionRef!)) === "traitee") relues++; }
+    catch (e) { console.error("[formations] rattrapage", transactionRef, e); }
+  }
+  return { enAttente: attente.length, relues };
+}
+
+/**
+ * Événement FedaPay reçu par un webhook : met à jour l'inscription liée à la transaction, s'il y en a une.
  * « inconnue » : la transaction ne concerne pas une formation ; « indisponible » : FedaPay doit réessayer.
  */
 export async function confirmerParTransaction(id: string): Promise<"inconnue" | "traitee" | "indisponible"> {
@@ -60,7 +123,9 @@ export async function confirmerParTransaction(id: string): Promise<"inconnue" | 
   if (ins.status === "PAIEMENT_CONFIRME") return "traitee";
   const tx = await transactionFedaPay(id);
   if (!tx) return "indisponible";
-  if (tx.status === "approved" && tx.amount >= ins.montantPaye) await confirmerInscription(ins.id);
+  const motif = motifEchec(tx.status);
+  if (PAYES.includes(tx.status) && tx.amount >= ins.montantPaye) await confirmerInscription(ins.id);
+  else if (motif) await echecInscription(ins.id, motif);
   return "traitee";
 }
 

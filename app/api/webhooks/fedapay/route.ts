@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { confirmerParTransaction, signatureFedaPayValide } from "@/lib/formations-serveur";
 
+const SUIVIS = ["transaction.approved", "transaction.canceled", "transaction.declined", "transaction.expired", "transaction.transferred"];
+
 /**
  * POST /api/webhooks/fedapay — webhook serveur à serveur de FedaPay (inscriptions aux formations).
  * L'adresse principale, /api/payments/webhook/fedapay, traite aussi les formations :
  * il n'y a pas besoin de déclarer les deux chez FedaPay.
- * Il confirme l'inscription même si le participant ferme son navigateur après avoir payé.
+ * Il confirme l'inscription, ou signale l'échec du paiement à l'équipe, même si le participant
+ * a fermé son navigateur.
  */
 export async function POST(req: NextRequest) {
   const brut = await req.text();
@@ -22,7 +25,7 @@ export async function POST(req: NextRequest) {
   try { evt = JSON.parse(brut); } catch { return NextResponse.json({ error: "Corps invalide." }, { status: 400 }); }
 
   const id = String(evt.entity?.id ?? evt.data?.["v1/transaction"]?.id ?? "");
-  if (evt.name !== "transaction.approved" || !id) return NextResponse.json({ received: true });
+  if (!SUIVIS.includes(evt.name ?? "") || !id) return NextResponse.json({ received: true });
 
   try {
     if ((await confirmerParTransaction(id)) === "indisponible") return NextResponse.json({ error: "Vérification impossible." }, { status: 503 }); // FedaPay réessaiera
