@@ -11,9 +11,11 @@ import { BandeauTitre, titreFont } from "@/components/site/Gabarit";
 import { HCaptchaField } from "@/components/ui/HCaptchaField";
 import { NATURES } from "@/lib/tarifs-montage";
 import { SECTORS as CATALOGUE } from "@/lib/catalogue";
-import { domaineVisible } from "@/lib/surface";
+import { ACTIVITES_EN_PLUS } from "@/lib/offres-regles";
 
-const SECTORS = CATALOGUE.filter((s) => domaineVisible(s.id));
+// Les prestataires choisissent parmi toutes les activités, même celles que SHIFT UP ne vend pas encore elle-même
+const SECTORS = [...CATALOGUE.map((s) => ({ id: s.id, label: s.label, icon: s.icon, texte: s.services.slice(0, 3).map((o) => o.title).join(" · ") })),
+  ...ACTIVITES_EN_PLUS.map((a) => ({ ...a, icon: a.id === "architecture" ? "fas fa-compass-drafting" : "fas fa-lightbulb" }))];
 
 const champ = "w-full rounded-xl border border-su-lavande px-4 py-3 text-sm text-su-nuit focus:border-su-bleu focus:outline-none";
 const MONTAGE = "marches-publics";
@@ -54,6 +56,7 @@ export default function TravaillerAvecNous() {
   }
 
   const POINTS = [
+    { icone: "fa-tags", titre: "Vos offres à votre prix", texte: "Publiez un plan de maison, une étude ou un autre service avec son prix. Le client paie à la commande, avant que vous commenciez." },
     { icone: "fa-link", titre: "Vos clients, votre lien", texte: "Partagez votre lien ou ouvrez vous-même la demande de votre client : elle vous est confiée d'office." },
     { icone: "fa-file-invoice", titre: "Le devis en quelques minutes", texte: "La demande est lue et chiffrée automatiquement ; vous ajustez et l'envoyez au client." },
     { icone: "fa-shield-halved", titre: "Votre travail protégé", texte: "Le client voit vos livrables en aperçu filigrané et ne télécharge qu'après avoir soldé." },
@@ -63,7 +66,7 @@ export default function TravaillerAvecNous() {
   return (
     <div className="min-h-screen">
       <BandeauTitre titre="Travailler" accent="avec nous."
-        texte="Monteur de dossiers d'appels d'offres, juriste, comptable, graphiste, développeur, ingénieur… Mettez votre savoir-faire au service des clients SHIFT UP, ou faites passer vos propres clients par la plateforme." />
+        texte="Monteur de dossiers d'appels d'offres, architecte, juriste, comptable, graphiste, développeur, ingénieur… Mettez votre savoir-faire au service des clients SHIFT UP, ou faites passer vos propres clients par la plateforme." />
 
       <section className="bg-white pb-24 pt-12">
         <div className="mx-auto grid max-w-[1150px] items-start gap-10 px-5 lg:grid-cols-[minmax(0,1fr)_440px]">
@@ -92,7 +95,7 @@ export default function TravaillerAvecNous() {
                       <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${on ? "bg-su-nuit text-white" : "bg-su-brume text-su-bleu"}`}><i className={on ? "fas fa-check" : s.icon} /></span>
                       <span>
                         <span className="block text-sm font-bold text-su-nuit">{s.id === MONTAGE ? "Montage de dossiers d'appels d'offres" : s.label}</span>
-                        <span className="mt-0.5 block text-xs text-gray-500">{s.services.slice(0, 3).map((o) => o.title).join(" · ")}</span>
+                        <span className="mt-0.5 block text-xs text-gray-500">{s.texte}</span>
                       </span>
                     </button>
                   );

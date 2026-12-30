@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { offreDe } from "@/lib/offres";
 import prisma from "@/lib/prisma";
 import { estDirection, estEquipe } from "@/lib/roles";
 import { etatDossier, infosDossier, reference, revisionOuverte, titreDossier } from "@/lib/dossier";
@@ -70,6 +71,7 @@ async function formater(p: Brut, vue: "client" | "equipe") {
     statut: p.status,
     infos,
     revisionOuverte: revisionOuverte(infos),
+    prepaye: Boolean(offreDe(p.customFields)),
     consigne: p.brief,
     entreprise: p.company,
     client: vue === "equipe" ? { nom: p.client.name, email: p.client.email } : null,

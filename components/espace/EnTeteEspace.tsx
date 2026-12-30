@@ -35,11 +35,12 @@ export default function EnTeteEspace({ role, nom }: { role: string; nom: string 
     ? [{ href: "/dashboard/client", label: "Mes Dossiers", exact: true }, { href: "/dashboard/client/factures", label: "Factures" }]
     : [
         { href: "/dashboard/equipe", label: "Dossiers", exact: true },
+        { href: "/dashboard/equipe/offres", label: direction ? "Offres" : "Mes offres", icone: "fa-tags" },
         ...(!direction ? [{ href: "/dashboard/equipe/gains", label: "Mes gains", icone: "fa-wallet" }] : []),
         ...(direction ? [{ href: "/dashboard/equipe/direction", label: "Direction", icone: "fa-gear" }, { href: "/dashboard/admin", label: "Back-office", icone: "fa-table-columns" }] : []),
       ];
   const actif = (l: Lien) => (l.exact ? chemin === l.href || (l.href === "/dashboard/client" && chemin.startsWith("/dashboard/client/prestations")) || (l.href === "/dashboard/equipe" && (chemin.startsWith("/dashboard/equipe/dossiers") || chemin.startsWith("/dashboard/equipe/nouveau"))) : chemin.startsWith(l.href));
-  const libelleRole = client ? "Espace client" : direction ? "Super administrateur" : "Équipe montage";
+  const libelleRole = client ? "Espace client" : direction ? "Super administrateur" : "Espace prestataire";
 
   return (
     <header className="sticky top-0 z-40 border-b border-su-lavande bg-white">

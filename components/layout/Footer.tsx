@@ -17,6 +17,7 @@ const services = [
 const quickLinks = liensVisibles([
   { href: "/a-propos", label: "À propos" },
   { href: "/services", label: "Nos services" },
+  { href: "/catalogue", label: "Plans et prestataires" },
   { href: "/blog", label: "Blog & Ressources" },
   { href: "/recrutement", label: "Recrutement" },
   { href: "/faq", label: "FAQ" },

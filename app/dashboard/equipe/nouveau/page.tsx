@@ -14,5 +14,7 @@ export default async function NouveauDossierClient() {
   if (!session?.user?.id || !estEquipe(session.user.role as string)) redirect("/connexion");
   const ctx = await contexteEquipe(session.user.id, session.user.role as string);
   if (!ctx.actif) redirect("/dashboard/equipe");
-  return <DossierClient competences={await competencesPartenaire(ctx)} />;
+  const competences = await competencesPartenaire(ctx);
+  if (!competences.domaines.length) redirect("/dashboard/equipe/offres");
+  return <DossierClient competences={competences} />;
 }

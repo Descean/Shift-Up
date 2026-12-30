@@ -15,6 +15,7 @@ export const MODULES = {
   veille: true,         // Veille des marchés (espace client et admin)
   boutique: false,      // Boutique de modèles et guides
   blog: false,          // Blog et articles
+  catalogue: true,      // Catalogue public des offres à prix fixe des prestataires (plans, études…)
   affiliation: true,    // Affiliation : lien, commissions et versements des clients
   produits: false,      // Admin : produits de la boutique
   ressources: false,    // Admin : ressources
@@ -38,6 +39,7 @@ const CHEMINS: Record<Module, string[]> = {
   veille: ["/dashboard/client/veille", "/dashboard/admin/veille"],
   boutique: ["/boutique"],
   blog: ["/blog", "/dashboard/admin/blog"],
+  catalogue: ["/catalogue", "/dashboard/client/commander"],
   affiliation: ["/dashboard/client/affiliation", "/dashboard/admin/affiliation"],
   produits: ["/dashboard/admin/produits"],
   ressources: ["/dashboard/admin/ressources"],

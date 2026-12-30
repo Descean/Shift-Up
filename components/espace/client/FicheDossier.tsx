@@ -19,7 +19,7 @@ import { televerser } from "@/lib/televerser";
 type Livrable = { id: string; titre: string; type: string; url: string | null; observation: string | null; vu: boolean };
 type Etape = { id: string; titre: string; statut: string; livrables: Livrable[] };
 type Dossier = {
-  id: string; reference: string; titre: string; etat: EtatDossier; statut: string; infos: InfosDossier; revisionOuverte: boolean;
+  id: string; reference: string; titre: string; etat: EtatDossier; statut: string; infos: InfosDossier; revisionOuverte: boolean; prepaye: boolean;
   montant: number; paye: number; acompte: number; resteAPayer: number; solde: boolean;
   devis: { lignes: { label: string; amount: number }[]; total: number; acompte: number; resume: string | null; livrables: { titre: string; description?: string }[]; pointsAttention: string[] } | null;
   etapes: Etape[]; autresLivrables: Livrable[];
@@ -54,7 +54,7 @@ export default function FicheDossier({ id }: { id: string }) {
   if (!d) return <div className="mx-auto h-96 max-w-5xl animate-pulse rounded-2xl bg-white" />;
 
   /** Décision du client sur le devis ou la livraison. Renvoie true si elle a été enregistrée. */
-  async function decision(action: "modifier_devis" | "refuser_devis" | "demander_revision", commentaire: string) {
+  async function decision(action: Action, commentaire: string) {
     const r = await fetch(`/api/prestations/${id}/decision`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, commentaire }) });
     const x = await r.json().catch(() => ({}));
     if (!r.ok) { toast.error(x.error ?? "Envoi impossible."); return false; }
@@ -107,13 +107,13 @@ export default function FicheDossier({ id }: { id: string }) {
             {d.etat === "attente_acompte" && d.devis && (
               <Carte>
                 <div className="rounded-xl border border-su-lavande bg-su-brume/60 p-5 text-center">
-                  <p className="text-sm font-semibold text-su-bleu">Votre devis</p>
+                  <p className="text-sm font-semibold text-su-bleu">{d.prepaye ? "Votre commande" : "Votre devis"}</p>
                   <p className="mt-1 text-3xl font-extrabold text-su-nuit">{fcfa(d.devis.total)}</p>
-                  <p className="mt-2 text-xs text-gray-500">Ce tarif inclut l&apos;analyse, le montage complet et le contrôle qualité.</p>
+                  <p className="mt-2 text-xs text-gray-500">{d.prepaye ? "Prix fixe. Le prestataire commence dès que le paiement est reçu." : d.montage ? "Ce tarif inclut l'analyse, le montage complet et le contrôle qualité." : "Ce tarif comprend tout ce qui est indiqué dans le détail."}</p>
                 </div>
                 {(d.devis.lignes.length > 1 || d.devis.livrables.length > 0 || d.devis.resume) && (
                   <button type="button" onClick={() => setDetail(!detail)} className="mt-3 w-full text-center text-xs font-semibold text-su-bleu">
-                    {detail ? "Masquer le détail" : "Voir le détail du devis"} <i className={`fas fa-chevron-${detail ? "up" : "down"} ml-1 text-[10px]`} />
+                    {detail ? "Masquer le détail" : d.prepaye ? "Voir ce que le prix comprend" : "Voir le détail du devis"} <i className={`fas fa-chevron-${detail ? "up" : "down"} ml-1 text-[10px]`} />
                   </button>
                 )}
                 {detail && (
@@ -128,11 +128,11 @@ export default function FicheDossier({ id }: { id: string }) {
                     )}
                   </div>
                 )}
-                <button type="button" onClick={() => setPaiement({ montant: Math.min(d.acompte, d.resteAPayer), libelle: "Acompte pour démarrer le montage" })}
+                <button type="button" onClick={() => setPaiement({ montant: Math.min(d.acompte, d.resteAPayer), libelle: d.prepaye ? "Votre commande" : "Acompte pour démarrer le montage" })}
                   className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-su-nuit py-4 text-base font-bold text-white shadow-lg hover:bg-su-cadet">
-                  <i className="fas fa-lock" />Payer l&apos;acompte ({fcfa(Math.min(d.acompte, d.resteAPayer))}) pour démarrer
+                  <i className="fas fa-lock" />{d.prepaye ? "Payer" : "Payer l'acompte"} ({fcfa(Math.min(d.acompte, d.resteAPayer))}) pour démarrer
                 </button>
-                {d.paye === 0 && <ChoixDevis decider={decision} />}
+                {d.paye === 0 && <ChoixDevis decider={decision} commande={d.prepaye} />}
               </Carte>
             )}
 
@@ -174,7 +174,19 @@ export default function FicheDossier({ id }: { id: string }) {
               </div>
             )}
 
-            {d.etat === "termine" && (
+            {d.etat === "termine" && d.solde && (
+              <div className="rounded-2xl border border-su-ciel bg-su-brume/70 p-6">
+                <p className="text-lg font-bold text-su-nuit">Votre commande est livrée</p>
+                <p className="mt-1 text-sm text-gray-600">Elle est entièrement payée : téléchargez vos fichiers, puis dites-nous si tout est bon.</p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {tousLivrables.filter((l) => l.url).map((l) => <a key={l.id} href={l.url!} target="_blank" rel="noreferrer" className="flex items-center gap-2 truncate rounded-xl border border-su-lavande bg-white px-4 py-3 text-sm font-semibold text-su-nuit hover:border-su-bleu"><i className="fas fa-download text-su-bleu" /><span className="truncate">{l.titre}</span></a>)}
+                </div>
+                <button type="button" onClick={() => void decision("valider_livraison", "")} className="mt-4 w-full rounded-xl bg-su-nuit py-3.5 text-sm font-bold text-white hover:bg-su-cadet">Tout est bon, je valide</button>
+                <DemandeCorrection decider={decision} paye />
+              </div>
+            )}
+
+            {d.etat === "termine" && !d.solde && (
               <div className="rounded-2xl border-2 border-su-ciel bg-su-brume/70 p-6 text-center">
                 <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-white text-su-bleu shadow-sm"><i className="fas fa-box-open" /></span>
                 <p className="mt-3 text-lg font-bold text-su-nuit">Montage 100% terminé !</p>
@@ -328,10 +340,11 @@ function ApercuLivrable({ l, prestationId, onLire }: { l: Livrable; prestationId
   );
 }
 
-type Decider = (action: "modifier_devis" | "refuser_devis" | "demander_revision", commentaire: string) => Promise<boolean>;
+type Action = "modifier_devis" | "refuser_devis" | "demander_revision" | "valider_livraison";
+type Decider = (action: Action, commentaire: string) => Promise<boolean>;
 
 /** Sous le devis : demander une modification ou le refuser (tant que rien n'est payé). */
-function ChoixDevis({ decider }: { decider: Decider }) {
+function ChoixDevis({ decider, commande = false }: { decider: Decider; commande?: boolean }) {
   const [mode, setMode] = useState<null | "modifier" | "refuser">(null);
   const [texte, setTexte] = useState("");
   const [occupe, setOccupe] = useState(false);
@@ -344,19 +357,19 @@ function ChoixDevis({ decider }: { decider: Decider }) {
     <div className="mt-2 flex justify-center gap-4 py-1 text-xs font-medium text-gray-500">
       <button type="button" onClick={() => setMode("modifier")} className="hover:text-su-nuit">Demander une modification</button>
       <span className="text-gray-300">·</span>
-      <button type="button" onClick={() => setMode("refuser")} className="hover:text-red-600">Refuser le devis</button>
+      <button type="button" onClick={() => setMode("refuser")} className="hover:text-red-600">{commande ? "Annuler la commande" : "Refuser le devis"}</button>
     </div>
   );
   return (
     <div className="mt-3 space-y-2 rounded-xl border border-su-lavande bg-su-brume/50 p-3">
-      <p className="text-xs font-semibold text-su-nuit">{mode === "modifier" ? "Que faut-il changer dans ce devis ? (prix, contenu, délai…)" : "Confirmez-vous le refus du devis ? Le dossier sera clos."}</p>
+      <p className="text-xs font-semibold text-su-nuit">{mode === "modifier" ? "Que faut-il changer dans ce devis ? (prix, contenu, délai…)" : commande ? "Annuler cette commande ? Elle sera close." : "Confirmez-vous le refus du devis ? Le dossier sera clos."}</p>
       <textarea rows={2} value={texte} onChange={(e) => setTexte(e.target.value)} placeholder={mode === "modifier" ? "Votre demande" : "Motif (facultatif)"}
         className="w-full resize-none rounded-lg border border-su-lavande bg-white px-3 py-2 text-sm focus:border-su-bleu focus:outline-none" />
       <div className="flex gap-2">
         <button type="button" onClick={() => { setMode(null); setTexte(""); }} className="flex-1 rounded-lg border border-su-lavande bg-white py-2 text-xs text-gray-600">Annuler</button>
         <button type="button" disabled={occupe || (mode === "modifier" && !texte.trim())} onClick={() => void envoyer(mode === "modifier" ? "modifier_devis" : "refuser_devis")}
           className={`flex-1 rounded-lg py-2 text-xs font-semibold text-white disabled:opacity-50 ${mode === "modifier" ? "bg-su-nuit" : "bg-red-600"}`}>
-          {mode === "modifier" ? "Envoyer la demande" : "Oui, refuser"}
+          {mode === "modifier" ? "Envoyer la demande" : commande ? "Oui, annuler" : "Oui, refuser"}
         </button>
       </div>
     </div>
@@ -364,13 +377,13 @@ function ChoixDevis({ decider }: { decider: Decider }) {
 }
 
 /** Avant le solde : signaler ce qui doit être corrigé dans les livrables. */
-function DemandeCorrection({ decider }: { decider: Decider }) {
+function DemandeCorrection({ decider, paye = false }: { decider: Decider; paye?: boolean }) {
   const [ouvert, setOuvert] = useState(false);
   const [texte, setTexte] = useState("");
   const [occupe, setOccupe] = useState(false);
   if (!ouvert) return (
     <button type="button" onClick={() => setOuvert(true)} className="mt-2 w-full py-2 text-xs font-medium text-gray-500 hover:text-su-nuit">
-      Quelque chose à corriger ? Demander une correction avant de payer
+      {paye ? "Quelque chose à corriger ? Demander une correction" : "Quelque chose à corriger ? Demander une correction avant de payer"}
     </button>
   );
   return (

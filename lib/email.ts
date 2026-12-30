@@ -791,6 +791,15 @@ export async function sendDossierOuvertClient({ to, name, monteur, titre, lien }
 }
 
 /** Monteur : un dossier vient de lui être confié (client venu par son lien). */
+export async function sendCommandePayee({ to, name, client, titre, montant, prestationId }: { to: string; name: string; client: string; titre: string; montant: number; prestationId: string }) {
+  const content = `
+    <h2 style="color:#192338;font-size:22px;margin:0 0 8px;">Commande payée</h2>
+    <p style="color:#555;margin:0 0 16px;">Bonjour <strong>${esc(name)}</strong>,</p>
+    <p style="color:#555;line-height:1.6;">${esc(client)} a commandé « ${esc(titre)} » et payé ${Math.round(montant).toLocaleString("fr-FR")} FCFA. Vous pouvez commencer. Votre part est déjà dans « Mes gains », où vous demandez votre versement.</p>
+    ${btn("Ouvrir la commande →", `${APP_URL}/dashboard/equipe/dossiers/${prestationId}`)}`;
+  return resend.emails.send({ from: FROM, to, replyTo: REPONSE, subject: "Commande payée : vous pouvez commencer — SHIFT UP", html: baseLayout(content, "Commande payée") });
+}
+
 export async function sendNouveauDossierMonteur({ to, name, client, titre, prestationId }: { to: string; name: string; client: string; titre: string; prestationId: string }) {
   const content = `
     <h2 style="color:#192338;font-size:22px;margin:0 0 8px;">Nouveau dossier à chiffrer</h2>

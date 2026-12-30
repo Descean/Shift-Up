@@ -7,13 +7,14 @@ import { NATURES, type Tarifs } from "@/lib/tarifs-montage";
 import { dateFr } from "@/components/espace/elements";
 import { SECTORS } from "@/lib/catalogue";
 import { competencesDe, DOMAINE_MONTAGE } from "@/lib/competences";
+import { ACTIVITES_EN_PLUS } from "@/lib/offres-regles";
 
 /** Compétences lisibles d'un partenaire (services qu'il peut ouvrir pour ses clients). */
 function libellesCompetences(specialites: string[]) {
   const c = competencesDe(specialites);
   return c.domaines.map((id) => id === DOMAINE_MONTAGE
     ? `Montage (${NATURES.filter((n) => c.natures.includes(n.id)).map((n) => n.label.replace(/ \(.*\)$/, "")).join(", ")})`
-    : SECTORS.find((s) => s.id === id)?.label ?? id).join(" · ");
+    : SECTORS.find((s) => s.id === id)?.label ?? id).concat(ACTIVITES_EN_PLUS.filter((x) => specialites.includes(x.id)).map((x) => x.label)).join(" · ");
 }
 
 type Monteur = { id: string; nom: string | null; email: string | null; telephone: string | null; ville: string | null; experience: string | null; specialites: string[]; presentation: string | null; creeLe: string; statut: string; type: string; dossiersEnCours: number; solde: number };

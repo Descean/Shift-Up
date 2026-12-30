@@ -10,12 +10,13 @@ import type { Prisma } from "@prisma/client";
 import { messageSysteme } from "@/lib/fil";
 import { crediterMonteur, profilMonteur } from "@/lib/monteurs";
 import { crediterAffilies } from "@/lib/affiliation";
+import { offreDe } from "@/lib/offres";
 import { lireTarifs } from "@/lib/reglages";
 import prisma from "@/lib/prisma";
 import { alerterEquipe } from "@/lib/alertes";
 import { alerterEquipeWhatsApp } from "@/lib/whatsapp";
 import { getPhaseTemplates } from "@/lib/service-templates";
-import { sendPaiementAdmin } from "@/lib/email";
+import { sendCommandePayee, sendPaiementAdmin } from "@/lib/email";
 import { nomService } from "@/lib/prestations-noms";
 import { avertirClient } from "@/lib/notifications";
 
@@ -116,10 +117,18 @@ export async function confirmerPaiement(paymentId: string) {
 
   // Monteur indépendant chargé du dossier : sa part du paiement (après commission SHIFT UP)
   const { commissionMonteurs } = await lireTarifs();
-  await crediterMonteur(payment.id, p.id, p.assignedToId, payment.amount, commissionMonteurs);
   // Personne qui a amené ce client : sa commission (sur la part de SHIFT UP si un indépendant traite le dossier)
   const independant = p.assignedToId ? (await profilMonteur(p.assignedToId))?.type === "INDEPENDANT" : false;
-  await crediterAffilies(payment, p, independant ? commissionMonteurs : 1);
+  const offre = offreDe(p.customFields);
+  const affilie = offre
+    ? await crediterAffilies(payment, p, 1, offre.affiliation)
+    : await crediterAffilies(payment, p, independant ? commissionMonteurs : 1);
+  // Offre à prix fixe : la part de l'affilié est offerte par le prestataire, en plus de celle de SHIFT UP
+  await crediterMonteur(payment.id, p.id, p.assignedToId, payment.amount, commissionMonteurs + (offre ? affilie : 0));
+  if (offre && demarrage && p.assignedToId) {
+    const m = await prisma.user.findUnique({ where: { id: p.assignedToId }, select: { name: true, email: true } });
+    if (m?.email) await sendCommandePayee({ to: m.email, name: m.name ?? "", client: maj.client.name ?? "Un client", titre: nomService(maj), montant: payment.amount, prestationId: p.id }).catch(() => {});
+  }
 
   await prisma.auditLog.create({
     data: {
@@ -146,10 +155,12 @@ export async function confirmerPaiement(paymentId: string) {
     });
   }
   await messageSysteme(p.id, demarrage
-    ? "L'acompte a été reçu. Le monteur commence le travail."
+    ? offre && reste <= 1 ? "Commande payée. Le prestataire commence le travail." : "L'acompte a été reçu. Le monteur commence le travail."
     : reste <= 1 ? "Solde réglé avec succès. Vos fichiers sont débloqués !" : `Paiement de ${montant} reçu.`, payment.userId);
   await avertirClient(p.id, "PAIEMENT", "Paiement reçu",
-    demarrage
+    offre && demarrage && reste <= 1
+      ? `Nous avons bien reçu votre paiement de ${montant}. Le prestataire commence : vous pouvez suivre chaque étape dans votre espace.`
+      : demarrage
       ? `Nous avons bien reçu votre acompte de ${montant}. Les travaux démarrent : vous pouvez suivre chaque étape dans votre espace.`
       : reste > 1
         ? `Nous avons bien reçu votre paiement de ${montant}. Il reste ${Math.round(reste).toLocaleString("fr-FR")} F à régler.`

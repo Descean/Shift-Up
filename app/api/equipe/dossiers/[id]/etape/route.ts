@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { soldeRegle } from "@/lib/prestations";
 import { exigerDossierEquipe } from "@/lib/dossier-serveur";
 import { avertirClient } from "@/lib/notifications";
 import { messageSysteme } from "@/lib/fil";
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if ("erreur" in a) return a.erreur;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Requête invalide." }, { status: 422 });
-  const p = await prisma.prestation.findUnique({ where: { id }, select: { status: true, assignedToId: true } });
+  const p = await prisma.prestation.findUnique({ where: { id }, select: { status: true, assignedToId: true, amount: true, amountPaid: true } });
   if (!p) return NextResponse.json({ error: "Dossier introuvable." }, { status: 404 });
   if (!["EN_COURS", "REVISION"].includes(p.status)) return NextResponse.json({ error: "Le dossier n'est pas en production." }, { status: 409 });
 
@@ -51,8 +52,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (fait) await avertirClient(id, "ETAPE", "Étape validée", `« ${etape.title} » est terminée.`, { courriel: false });
   if (etapes.length && faites === etapes.length) {
     await prisma.prestation.update({ where: { id }, data: { status: "LIVRAISON" } });
-    await messageSysteme(id, "Les travaux de montage sont terminés. Veuillez vérifier l'aperçu.", a.session.user.id);
-    await avertirClient(id, "STATUT", "Montage terminé", "Vérifiez l'aperçu de vos livrables, puis réglez le solde pour télécharger vos fichiers.");
+    const paye = soldeRegle(p);
+    await messageSysteme(id, paye ? "Le travail est livré. Téléchargez vos fichiers et validez la livraison." : "Les travaux de montage sont terminés. Veuillez vérifier l'aperçu.", a.session.user.id);
+    await avertirClient(id, "STATUT", paye ? "Commande livrée" : "Montage terminé", paye ? "Vos fichiers sont prêts : téléchargez-les, puis validez la livraison ou demandez une correction." : "Vérifiez l'aperçu de vos livrables, puis réglez le solde pour télécharger vos fichiers.");
     return NextResponse.json({ ok: true, termine: true });
   }
   return NextResponse.json({ ok: true, termine: false });

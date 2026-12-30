@@ -48,20 +48,21 @@ export async function rattacherParrain(userId: string) {
   } catch (e) { console.error("[affiliation] rattachement", e); }
 }
 
-/** Paiement confirmé d'un dossier de montage : commissions du premier et du second niveau. N'échoue jamais. */
-export async function crediterAffilies(paiement: { id: string; amount: number }, p: { id: string; clientId: string; sector: string | null; amount: number }, partShiftUp: number) {
+/** Paiement confirmé d'un dossier de montage : commissions du premier et du second niveau. Renvoie le taux appliqué (0 : aucune). N'échoue jamais. */
+export async function crediterAffilies(paiement: { id: string; amount: number }, p: { id: string; clientId: string; sector: string | null; amount: number }, partShiftUp: number, tauxOffre?: number): Promise<number> {
   try {
-    if (p.sector !== SECTEUR_MONTAGE) return;
+    // Offre d'un prestataire : la part qu'il a fixée, prise sur le prix ; sinon les paliers du montage
+    if (tauxOffre === undefined ? p.sector !== SECTEUR_MONTAGE : tauxOffre <= 0) return 0;
     const regles = await lireRegles();
-    if (!regles.actif) return;
+    if (!regles.actif) return 0;
     const parrainDe = async (userId: string) =>
       affilieParCode((await prisma.clientProfile.findUnique({ where: { userId }, select: { affiliatedBy: true } }))?.affiliatedBy);
     const direct = await parrainDe(p.clientId);
-    if (!direct || direct.id === p.clientId) return;
+    if (!direct || direct.id === p.clientId) return 0;
     const second = await parrainDe(direct.id);
     // Dossier traité par un monteur indépendant : la commission se prend sur la part de SHIFT UP seulement
     const base = Math.round(paiement.amount * partShiftUp);
-    const { taux, direct: m1, parrain: m2 } = partager(regles, Math.max(p.amount, paiement.amount), base);
+    const { taux, direct: m1, parrain: m2 } = partager(tauxOffre === undefined ? regles : { ...regles, tranches: [{ des: 0, taux: tauxOffre }] }, Math.max(p.amount, paiement.amount), base);
     const lignes: [string, 1 | 2, number][] = [[direct.id, 1, m1]];
     if (second && second.id !== p.clientId && second.id !== direct.id) lignes.push([second.id, 2, m2]);
     await prisma.reglage.createMany({
@@ -71,7 +72,8 @@ export async function crediterAffilies(paiement: { id: string; amount: number },
         valeur: { beneficiaire, client: p.clientId, prestation: p.id, niveau, base, taux, montant, date: new Date().toISOString() } satisfies Gain as Prisma.InputJsonValue,
       })),
     });
-  } catch (e) { console.error("[affiliation] commission", paiement.id, e); }
+    return taux;
+  } catch (e) { console.error("[affiliation] commission", paiement.id, e); return 0; }
 }
 
 export type GainSuivi = Gain & { etat: "attente" | "disponible" | "annule" };
