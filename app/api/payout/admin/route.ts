@@ -71,8 +71,10 @@ export async function PATCH(req: NextRequest) {
     const payout = await prisma.payoutRequest.findUnique({ where: { id: data.id } });
     if (!payout) return NextResponse.json({ error: "Demande introuvable." }, { status: 404 });
 
+    // Une demande versée ou refusée est close : elle ne peut pas être payée deux fois
+    if (payout.status === "PAID" || payout.status === "REJECTED") return NextResponse.json({ error: "Cette demande est déjà close." }, { status: 409 });
     const updated = await prisma.payoutRequest.update({
-      where: { id: data.id },
+      where: { id: data.id, status: payout.status },
       data: {
         status:      data.status,
         notes:       data.notes ?? payout.notes,
@@ -80,9 +82,10 @@ export async function PATCH(req: NextRequest) {
       },
     });
 
+    // (monteurs et affiliés n'ont pas de profil apporteur : leur solde se calcule sur les demandes)
     // If PAID — deduct from apporteur's pendingEarnings and add to totalEarnings
     if (data.status === "PAID") {
-      await prisma.apporteurProfile.update({
+      await prisma.apporteurProfile.updateMany({
         where: { userId: payout.userId },
         data: {
           pendingEarnings: { decrement: payout.amount },

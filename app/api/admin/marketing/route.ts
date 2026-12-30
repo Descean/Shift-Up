@@ -53,3 +53,10 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
   }
 }
+
+/** DELETE ?id= — Supprime un message du formulaire de contact. */
+export async function DELETE(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
+  const { count } = await prisma.contactMessage.deleteMany({ where: { id: req.nextUrl.searchParams.get("id") ?? "" } });
+  return count ? NextResponse.json({ success: true }) : NextResponse.json({ error: "Message introuvable." }, { status: 404 });
+}

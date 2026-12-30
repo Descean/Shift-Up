@@ -14,6 +14,7 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { alerterEquipeWhatsApp } from "@/lib/whatsapp";
 import { generateAffiliationCode } from "@/lib/utils";
+import { rattacherParrain } from "@/lib/affiliation";
 import { freeTextSchema, isSafe } from "@/lib/validation";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
         data: { name: d.name, email: d.email, phone: d.phone || null, role: "CLIENT", affiliationCode: generateAffiliationCode() },
       });
       await prisma.clientProfile.create({ data: { userId: user.id, companyName: d.company || null } });
+      await rattacherParrain(user.id);
       nouveau = true;
     }
 

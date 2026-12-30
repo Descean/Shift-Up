@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { generateAffiliationCode } from "@/lib/utils";
+import { affilieParCode, rattacherParrain } from "@/lib/affiliation";
 import { z } from "zod";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
       await prisma.clientProfile.create({
         data: {
           userId: user.id,
-          affiliatedBy: data.affiliationCode || null,
+          affiliatedBy: (await affilieParCode(data.affiliationCode))?.affiliationCode ?? null,
           companyName: data.companyName || null,
           rccm: data.rccm || null,
           ifu: data.ifu || null,
@@ -72,6 +73,7 @@ export async function POST(req: NextRequest) {
           rib: data.rib || null,
         },
       });
+      await rattacherParrain(user.id);
     }
 
     // Audit log

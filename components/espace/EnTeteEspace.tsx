@@ -13,7 +13,7 @@ const PLUS_CLIENT: Lien[] = [
   { href: "/dashboard/client/entreprises", label: "Mes entreprises", icone: "fa-building" },
   { href: "/dashboard/client/veille", label: "Veille des marchés", icone: "fa-binoculars" },
   { href: "/dashboard/client/messages", label: "Messagerie", icone: "fa-envelope" },
-  { href: "/dashboard/client/affiliation", label: "Parrainage", icone: "fa-gift" },
+  { href: "/dashboard/client/affiliation", label: "Affiliation", icone: "fa-share-nodes" },
   { href: "/dashboard/profil", label: "Mon profil", icone: "fa-user" },
   { href: "/dashboard/securite", label: "Sécurité", icone: "fa-shield-halved" },
 ];

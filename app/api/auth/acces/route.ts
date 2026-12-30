@@ -14,6 +14,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { generateAffiliationCode } from "@/lib/utils";
+import { rattacherParrain } from "@/lib/affiliation";
 import { sendLienConnexion } from "@/lib/email";
 import { verifyCaptcha } from "@/lib/captcha";
 import { jetonAcces, lienAcces, ROLES_LIEN } from "@/lib/acces";
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
       const nom = email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 80);
       const cree = await prisma.user.create({ data: { name: nom, email, role: "CLIENT", affiliationCode: generateAffiliationCode() } });
       await prisma.clientProfile.create({ data: { userId: cree.id } }).catch(() => {});
+      await rattacherParrain(cree.id);
       return NextResponse.json({ nouveau: true, jeton: await jetonAcces(cree.id, 5) });
     }
     if (!ROLES_LIEN.includes(user.role) || user.totpEnabled) return NextResponse.json({ motDePasse: true });

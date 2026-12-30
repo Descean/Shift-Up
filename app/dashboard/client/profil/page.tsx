@@ -3,13 +3,13 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import toast from "react-hot-toast";
+import Link from "next/link";
 import NotificationsWhatsApp from "@/components/notifications/NotificationsWhatsApp";
 
 export default function ProfilPage() {
   const [name, setName]   = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [referralCode, setReferralCode] = useState("SU-CLIENT");
   const [loading, setLoading]     = useState(true);
   const [savingInfo, setSavingInfo] = useState(false);
 
@@ -31,12 +31,10 @@ export default function ProfilPage() {
         setName(u?.name ?? "");
         setEmail(u?.email ?? "");
         setPhone(u?.phone ?? "");
-        setReferralCode(u?.affiliationCode ?? "SU-CLIENT");
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const referralLink = `https://www.shiftup.bj/inscription?ref=${referralCode}`;
 
   async function saveInfo(e: React.FormEvent) {
     e.preventDefault();
@@ -77,11 +75,6 @@ export default function ProfilPage() {
     } finally {
       setSavingPwd(false);
     }
-  }
-
-  async function copyReferral() {
-    try { await navigator.clipboard.writeText(referralLink); toast.success("Lien copié !"); }
-    catch { toast.error("Impossible de copier automatiquement."); }
   }
 
   function toggleNotif(key: keyof typeof notifPrefs) {
@@ -220,17 +213,10 @@ export default function ProfilPage() {
       {/* Notifications WhatsApp */}
       <NotificationsWhatsApp />
 
-      {/* Parrainage */}
+      {/* Affiliation */}
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white rounded-2xl border border-su-lavande p-6">
-        <h2 className="font-syne font-bold text-primary mb-1 text-sm">Mon code de parrainage</h2>
-        <p className="text-xs text-gray-400 mb-4">Partagez ce lien avec vos contacts. Chaque inscription via votre lien vous fait bénéficier d'avantages exclusifs.</p>
-        <div className="flex items-center gap-3 bg-gray-50 rounded-xl p-4">
-          <span className="font-mono font-bold text-accent text-lg tracking-widest flex-1">{referralCode}</span>
-          <button onClick={copyReferral} className="flex items-center gap-2 text-sm font-medium text-white bg-accent px-4 py-2 rounded-lg hover:bg-accent/90 transition-colors">
-            <i className="fas fa-copy" />Copier le lien
-          </button>
-        </div>
-        <p className="text-xs text-gray-400 mt-2 font-mono break-all">{referralLink}</p>
+        <h2 className="font-syne font-bold text-primary mb-1 text-sm">Affiliation</h2>
+        <p className="text-sm text-gray-600">Votre lien, vos commissions et vos versements sont sur <Link href="/dashboard/client/affiliation" className="font-semibold text-accent underline">la page Affiliation</Link>.</p>
       </motion.div>
     </div>
   );

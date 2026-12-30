@@ -96,3 +96,10 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
   }
 }
+
+/** DELETE ?id= — Supprime le service d'un prestataire s'il n'a reçu aucune commande. */
+export async function DELETE(req: NextRequest) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+  const { count } = await prisma.apporteurService.deleteMany({ where: { id: req.nextUrl.searchParams.get("id") ?? "", orders: { none: {} } } });
+  return count ? NextResponse.json({ success: true }) : NextResponse.json({ error: "Service introuvable, ou déjà commandé." }, { status: 409 });
+}

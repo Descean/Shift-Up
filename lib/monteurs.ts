@@ -73,7 +73,7 @@ export async function crediterMonteur(paymentId: string, prestationId: string, a
 export async function soldeMonteur(userId: string) {
   const [g, v] = await Promise.all([
     prisma.gainMonteur.aggregate({ where: { monteurId: userId }, _sum: { net: true } }).catch(() => ({ _sum: { net: 0 } })),
-    prisma.payoutRequest.aggregate({ where: { userId, status: { in: ["PENDING", "PROCESSING", "PAID"] } }, _sum: { amount: true } }),
+    prisma.payoutRequest.aggregate({ where: { userId, status: { in: ["PENDING", "PROCESSING", "PAID"] }, NOT: { reference: { startsWith: "SU-PARR-" } } }, _sum: { amount: true } }),
   ]);
   const gagne = g._sum.net ?? 0, verse = v._sum.amount ?? 0;
   return { gagne, verse, disponible: Math.max(0, gagne - verse) };

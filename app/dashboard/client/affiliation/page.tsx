@@ -1,175 +1,137 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { useSession } from "next-auth/react";
+/** Affiliation : conditions, lien à partager, commissions sur les dossiers payés, demandes de versement. */
+import { useCallback, useEffect, useState } from "react";
+import toast from "react-hot-toast";
+import { dateFr } from "@/components/espace/elements";
+import { CONDITIONS, partager, type ReglesAffiliation } from "@/lib/affiliation-regles";
 
-type Referral = { id: string; name: string; email: string; date: string; status: string; commission: number; };
+type Donnees = {
+  regles: ReglesAffiliation; accepte: boolean; lien: string | null;
+  solde: { attente: number; verse: number; disponible: number };
+  gains: { date: string; niveau: 1 | 2; montant: number; taux: number; etat: "attente" | "disponible" | "annule"; qui: string }[];
+  amenes: { nom: string; date: string; gain: number }[];
+  versements: { id: string; date: string; montant: number; statut: string; note: string | null }[];
+};
+const F = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} F`;
+const ETATS = { attente: "Dossier en cours", disponible: "Disponible", annule: "Dossier annulé" };
+const STATUTS: Record<string, string> = { PENDING: "Demandé", PROCESSING: "En cours", PAID: "Versé", REJECTED: "Refusé" };
+const carte = "rounded-2xl border border-su-lavande bg-white p-5 shadow-sm";
+const champ = "w-full rounded-xl border border-su-lavande px-3 py-2.5 text-sm";
+const bouton = "rounded-xl bg-su-nuit px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50";
 
-export default function ClientAffiliationPage() {
-  const { data: session } = useSession();
-  const affiliationCode = (session?.user as any)?.affiliationCode ?? "";
-  const affiliationUrl = `https://www.shiftup.bj/inscription?ref=${affiliationCode}`;
+export default function Affiliation() {
+  const [d, setD] = useState<Donnees | null>(null);
+  const [erreur, setErreur] = useState(false);
+  const [lu, setLu] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
+  const [v, setV] = useState({ montant: "", operateur: "MTN_MOMO", numero: "" });
 
-  const [referrals, setReferrals] = useState<Referral[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const charger = useCallback(() => fetch("/api/client/affiliation").then((r) => (r.ok ? r.json() : Promise.reject())).then((x) => { setD(x); setErreur(false); }).catch(() => setErreur(true)), []);
+  useEffect(() => { void charger(); }, [charger]);
 
-  useEffect(() => {
-    fetch("/api/client/affiliation")
-      .then((r) => r.json())
-      .then((data) => setReferrals(data.referrals ?? []))
-      .finally(() => setLoading(false));
-  }, []);
+  async function envoyer(corps: unknown, succes: string) {
+    setEnvoi(true);
+    try {
+      const r = await fetch("/api/client/affiliation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+      if (!r.ok) { toast.error((await r.json().catch(() => ({}))).error ?? "Demande impossible."); return; }
+      toast.success(succes); setV((x) => ({ ...x, montant: "" })); await charger();
+    } catch { toast.error("Connexion interrompue. Réessayez."); } finally { setEnvoi(false); }
+  }
 
-  const copyCode = () => {
-    navigator.clipboard.writeText(affiliationCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  if (erreur && !d) return <div className={`${carte} mx-auto max-w-4xl text-sm text-gray-700`}>L&apos;affiliation ne s&apos;affiche pas. <button type="button" onClick={() => void charger()} className="font-semibold text-su-bleu underline">Réessayer</button></div>;
+  if (!d) return <div className="mx-auto h-80 max-w-4xl animate-pulse rounded-2xl bg-white" />;
 
-  const converted = referrals.filter((r) => r.status === "CONVERTI");
-  const pending   = referrals.filter((r) => r.status === "EN_ATTENTE");
-  const totalCommission = converted.reduce((s, r) => s + r.commission, 0);
-  const conversionRate  = referrals.length > 0 ? Math.round((converted.length / referrals.length) * 100) : 0;
-
-  const statusStyle: Record<string, string> = {
-    CONVERTI: "bg-green-100 text-green-700",
-    EN_ATTENTE: "bg-amber-100 text-amber-700",
-    ANNULE: "bg-red-100 text-red-700",
-  };
-  const statusLabel: Record<string, string> = { CONVERTI: "Converti", EN_ATTENTE: "En attente", ANNULE: "Annulé" };
+  const { regles } = d;
+  const message = d.lien ? `Bonjour. SHIFT UP monte les dossiers d'appels d'offres. Si votre entreprise veut soumissionner, déposez votre dossier ici : ${d.lien}` : "";
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-syne font-black text-2xl text-primary">Affiliation & Gains</h1>
-        <p className="text-gray-500 text-sm mt-1">Parrainez vos contacts et gagnez des commissions sur leurs prestations.</p>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div className="border-b border-su-lavande pb-5">
+        <h1 className="text-2xl font-bold text-su-nuit">Affiliation</h1>
+        <p className="mt-1 text-sm text-gray-600">Une entreprise que vous connaissez veut soumissionner ? Envoyez-lui votre lien. Vous recevez une part des frais de montage qu&apos;elle paie, sur chacun de ses dossiers.</p>
       </div>
 
-      {/* Stats */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: "Filleuls parrainés",  value: referrals.length,                        icon: "fas fa-users",       color: "from-primary to-accent" },
-          { label: "Commissions dues",    value: `${pending.reduce((s,r)=>s+r.commission,0).toLocaleString()} F`, icon: "fas fa-clock", color: "from-primary to-accent" },
-          { label: "Commissions perçues", value: `${totalCommission.toLocaleString()} F`,  icon: "fas fa-check-circle",color: "from-primary to-accent" },
-          { label: "Taux de conversion",  value: `${conversionRate}%`,                     icon: "fas fa-chart-pie",   color: "from-primary to-accent" },
-        ].map((s) => (
-          <motion.div key={s.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-2xl border border-su-lavande p-5 flex items-center gap-4">
-            <div className={`w-12 h-12 bg-gradient-to-br ${s.color} rounded-xl flex items-center justify-center text-white flex-shrink-0`}>
-              <i className={s.icon} />
-            </div>
-            <div>
-              <p className="text-xs text-gray-500">{s.label}</p>
-              <p className="font-syne font-bold text-lg text-primary">{s.value}</p>
-            </div>
-          </motion.div>
+      {!regles.actif && <p className={`${carte} text-sm text-gray-700`}>L&apos;affiliation est fermée pour le moment. Les commissions déjà acquises restent à vous.</p>}
+
+      {regles.actif && !d.accepte && (
+        <div className={carte}>
+          <h2 className="font-bold text-su-nuit">Avant de recevoir votre lien</h2>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-gray-700">{CONDITIONS.map((c) => <li key={c}>{c}</li>)}</ul>
+          <label className="mt-4 flex items-start gap-2 text-sm text-su-nuit"><input type="checkbox" className="mt-1" checked={lu} onChange={(e) => setLu(e.target.checked)} /> J&apos;ai lu ces conditions et je les accepte.</label>
+          <button type="button" disabled={!lu || envoi} onClick={() => envoyer({ action: "accepter" }, "Votre lien est prêt.")} className={`${bouton} mt-4`}>Obtenir mon lien</button>
+        </div>
+      )}
+
+      {regles.actif && d.lien && (
+        <div className={carte}>
+          <h2 className="font-bold text-su-nuit">Votre lien</h2>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <input readOnly value={d.lien} aria-label="Votre lien d'affiliation" className={`${champ} min-w-0 flex-1 bg-su-brume/40`} />
+            <button type="button" className={bouton} onClick={() => navigator.clipboard.writeText(d.lien!).then(() => toast.success("Lien copié."), () => toast.error("Copie impossible : sélectionnez le lien."))}>Copier</button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className={`${bouton} text-center`}>Envoyer par WhatsApp</a>
+          </div>
+          <p className="mt-2 text-xs text-gray-600">Votre contact ouvre le lien, puis crée son compte dans les 90 jours avec le même téléphone ou le même ordinateur.</p>
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {([["Dossiers en cours", d.solde.attente], ["Disponible", d.solde.disponible], ["Déjà versé ou demandé", d.solde.verse]] as const).map(([l, n]) => (
+          <div key={l} className={carte}><p className="text-sm text-gray-600">{l}</p><p className="mt-1 text-2xl font-extrabold text-su-nuit">{F(n)}</p></div>
         ))}
       </div>
 
-      {/* Code + lien */}
-      <div className="bg-white rounded-2xl border border-su-lavande p-6">
-        <h2 className="font-syne font-bold text-primary mb-4">
-          <i className="fas fa-link mr-2 text-accent" />
-          Mon code & lien de parrainage
-        </h2>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <p className="text-xs text-gray-500 mb-2">Code d'affiliation</p>
-            <div className="flex items-center gap-2 bg-gray-50 rounded-xl px-4 py-3 border border-gray-200">
-              <span className="font-mono font-bold text-accent flex-1">{affiliationCode || "—"}</span>
-              <button onClick={copyCode} className="text-xs text-accent hover:underline flex items-center gap-1">
-                <i className={`fas ${copied ? "fa-check" : "fa-copy"}`} />
-                {copied ? "Copié !" : "Copier"}
-              </button>
-            </div>
-          </div>
-          <div>
-            <p className="text-xs text-gray-500 mb-2">Lien de parrainage</p>
-            <div className="flex items-center gap-2 bg-gray-50 rounded-xl px-4 py-3 border border-gray-200">
-              <span className="text-xs text-gray-600 truncate flex-1">{affiliationUrl}</span>
-              <button onClick={() => navigator.clipboard.writeText(affiliationUrl)} className="text-xs text-accent hover:underline">
-                <i className="fas fa-copy" />
-              </button>
-            </div>
-          </div>
-        </div>
-        <div className="mt-4 bg-accent/5 rounded-xl p-4 text-sm text-gray-600">
-          <i className="fas fa-info-circle text-accent mr-2" />
-          Vous gagnez <strong>10% de commission</strong> sur la première prestation de chaque filleul converti.
-        </div>
-      </div>
-
-      {/* Tableau des filleuls */}
-      <div className="bg-white rounded-2xl border border-su-lavande p-6">
-        <h2 className="font-syne font-bold text-primary mb-4">
-          <i className="fas fa-user-plus mr-2 text-accent" />
-          Mes filleuls ({referrals.length})
-        </h2>
-        {loading ? (
-          <div className="flex justify-center py-8">
-            <span className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-          </div>
-        ) : referrals.length === 0 ? (
-          <div className="text-center py-10 text-gray-400">
-            <i className="fas fa-user-group text-4xl mb-3 block" />
-            <p>Aucun filleul pour le moment. Partagez votre lien !</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-gray-100">
-                  <th className="text-left text-xs text-gray-500 font-medium pb-3">Filleul</th>
-                  <th className="text-left text-xs text-gray-500 font-medium pb-3">Date</th>
-                  <th className="text-left text-xs text-gray-500 font-medium pb-3">Statut</th>
-                  <th className="text-right text-xs text-gray-500 font-medium pb-3">Commission</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {referrals.map((r) => (
-                  <tr key={r.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-3">
-                      <p className="font-medium text-primary">{r.name}</p>
-                      <p className="text-xs text-gray-400">{r.email}</p>
-                    </td>
-                    <td className="py-3 text-gray-500">{r.date}</td>
-                    <td className="py-3">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusStyle[r.status] ?? "bg-gray-100 text-gray-500"}`}>
-                        {statusLabel[r.status] ?? r.status}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right font-semibold text-primary">
-                      {r.commission > 0 ? `${r.commission.toLocaleString()} F` : "—"}
-                    </td>
+      <div className={carte}>
+        <h2 className="font-bold text-su-nuit">Votre commission selon le dossier</h2>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[430px] text-left text-sm text-gray-700">
+            <thead><tr className="border-b border-su-lavande text-su-nuit"><th className="py-2 pr-3 font-semibold">Frais de montage</th><th className="py-2 pr-3 font-semibold">Vous avez amené le client</th><th className="py-2 font-semibold">Il a été amené par quelqu&apos;un que vous avez invité</th></tr></thead>
+            <tbody>
+              {regles.tranches.map((t, i) => {
+                const fin = regles.tranches[i + 1]?.des, ex = t.des || Math.min(50_000, fin ?? 50_000), p = partager(regles, ex, ex);
+                const pc = (x: number) => `${(x * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+                return (
+                  <tr key={t.des} className="border-b border-su-lavande/60 last:border-0">
+                    <td className="py-2 pr-3">{t.des ? (fin ? `De ${F(t.des)} à moins de ${F(fin)}` : `${F(t.des)} et plus`) : fin ? `Moins de ${F(fin)}` : "Tous les dossiers"}</td>
+                    <td className="py-2 pr-3"><strong>{pc(t.taux * (1 - regles.partParrain))}</strong>, soit {F(p.direct)} pour {F(ex)}</td>
+                    <td className="py-2"><strong>{pc(t.taux * regles.partParrain)}</strong>, soit {F(p.parrain)}</td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-gray-600">Quand un monteur indépendant traite le dossier, ces taux s&apos;appliquent à la part qui revient à SHIFT UP.</p>
       </div>
 
-      {/* Comment ça marche */}
-      <div className="bg-white rounded-2xl border border-su-lavande p-6">
-        <h2 className="font-syne font-bold text-primary mb-4">
-          <i className="fas fa-question-circle mr-2 text-accent" />
-          Comment fonctionne le parrainage ?
-        </h2>
-        <div className="grid sm:grid-cols-3 gap-4">
-          {[
-            { icon: "fas fa-share-nodes", title: "Partagez votre lien", desc: "Envoyez votre lien ou code à vos contacts entrepreneurs et entreprises." },
-            { icon: "fas fa-user-check",  title: "Votre contact s'inscrit", desc: "Il crée un compte et commande une prestation SHIFT UP via votre lien." },
-            { icon: "fas fa-coins",       title: "Vous touchez 10%", desc: "Une fois la prestation réglée, 10% de la valeur vous est versé." },
-          ].map((s, i) => (
-            <div key={i} className="text-center p-4 bg-gray-50 rounded-xl">
-              <div className="w-10 h-10 bg-accent/10 rounded-full flex items-center justify-center mx-auto mb-3">
-                <i className={`${s.icon} text-accent`} />
-              </div>
-              <p className="font-semibold text-primary text-sm mb-1">{s.title}</p>
-              <p className="text-xs text-gray-500">{s.desc}</p>
-            </div>
-          ))}
+      {(d.solde.disponible > 0 || d.versements.length > 0) && (
+        <div className={carte}>
+          <h2 className="font-bold text-su-nuit">Recevoir votre argent</h2>
+          <p className="mt-0.5 text-xs text-gray-600">Minimum {F(regles.minimum)}, par Mobile Money.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
+            <input inputMode="numeric" aria-label="Montant" value={v.montant} onChange={(e) => setV({ ...v, montant: e.target.value.replace(/\D/g, "") })} placeholder="Montant" className={champ} />
+            <select aria-label="Opérateur" value={v.operateur} onChange={(e) => setV({ ...v, operateur: e.target.value })} className={champ}><option value="MTN_MOMO">MTN MoMo</option><option value="MOOV_MONEY">Moov Money</option><option value="CELTIIS">Celtiis Cash</option></select>
+            <input type="tel" aria-label="Numéro Mobile Money" value={v.numero} onChange={(e) => setV({ ...v, numero: e.target.value })} placeholder="01 XX XX XX XX" className={champ} />
+            <button type="button" disabled={envoi || !v.montant || !v.numero} onClick={() => envoyer({ action: "verser", montant: Number(v.montant), operateur: v.operateur, numero: v.numero }, "Demande envoyée.")} className={bouton}>Demander</button>
+          </div>
+          <ul className="mt-3 divide-y divide-su-lavande text-sm">{d.versements.map((x) => <li key={x.id} className="flex justify-between gap-3 py-2 text-gray-700"><span>{dateFr(x.date)} · {F(x.montant)}{x.note && ` · ${x.note}`}</span><span className="font-semibold">{STATUTS[x.statut] ?? x.statut}</span></li>)}</ul>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className={carte}>
+          <h2 className="font-bold text-su-nuit">Commissions</h2>
+          <ul className="mt-2 divide-y divide-su-lavande text-sm">
+            {!d.gains.length && <li className="py-4 text-gray-600">Aucune commission pour l&apos;instant.</li>}
+            {d.gains.map((g, i) => <li key={i} className="flex justify-between gap-3 py-2.5"><span className="text-gray-700">{g.qui}<span className="block text-xs text-gray-600">{dateFr(g.date)} · {ETATS[g.etat]}</span></span><span className={`whitespace-nowrap font-bold ${g.etat === "annule" ? "text-gray-500 line-through" : "text-su-nuit"}`}>{F(g.montant)}</span></li>)}
+          </ul>
+        </div>
+        <div className={carte}>
+          <h2 className="font-bold text-su-nuit">Clients amenés ({d.amenes.length})</h2>
+          <ul className="mt-2 divide-y divide-su-lavande text-sm">
+            {!d.amenes.length && <li className="py-4 text-gray-600">Personne ne s&apos;est encore inscrit avec votre lien.</li>}
+            {d.amenes.map((a, i) => <li key={i} className="flex justify-between gap-3 py-2.5"><span className="text-gray-700">{a.nom}<span className="block text-xs text-gray-600">Inscrit le {dateFr(a.date)}</span></span><span className="font-semibold text-su-nuit">{a.gain ? F(a.gain) : "Pas encore de dossier payé"}</span></li>)}
+          </ul>
         </div>
       </div>
     </div>

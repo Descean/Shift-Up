@@ -202,15 +202,10 @@ export default function ClientDashboard({ user }: ClientDashboardProps) {
           {user?.affiliationCode && (
             <div className="bg-su-nuit rounded-2xl p-5">
               <h3 className="font-syne font-bold text-white mb-3 flex items-center gap-2">
-                <i className="fas fa-share-nodes text-su-ciel" />Mon code d&apos;affiliation
+                <i className="fas fa-share-nodes text-su-ciel" />Affiliation
               </h3>
-              <div className="bg-white/10 rounded-xl px-4 py-3 flex items-center justify-between mb-3">
-                <span className="text-white font-mono font-bold tracking-widest">{user.affiliationCode}</span>
-                <button onClick={() => navigator.clipboard.writeText(user.affiliationCode!)} aria-label="Copier le code" className="text-su-ciel hover:text-white transition-colors">
-                  <i className="fas fa-copy" />
-                </button>
-              </div>
-              <p className="text-su-lavande text-xs">Partagez ce code et gagnez des commissions sur chaque nouveau client.</p>
+              <p className="text-su-lavande text-sm mb-3">Une entreprise que vous connaissez veut soumissionner ? Envoyez-lui votre lien et recevez une part des frais de montage qu&apos;elle paie.</p>
+              <Link href="/dashboard/client/affiliation" className="inline-block rounded-xl bg-white px-4 py-2 text-sm font-semibold text-su-nuit">Voir mon lien</Link>
             </div>
           )}
 

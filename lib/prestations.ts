@@ -8,7 +8,8 @@
  */
 import type { Prisma } from "@prisma/client";
 import { messageSysteme } from "@/lib/fil";
-import { crediterMonteur } from "@/lib/monteurs";
+import { crediterMonteur, profilMonteur } from "@/lib/monteurs";
+import { crediterAffilies } from "@/lib/affiliation";
 import { lireTarifs } from "@/lib/reglages";
 import prisma from "@/lib/prisma";
 import { alerterEquipe } from "@/lib/alertes";
@@ -114,7 +115,11 @@ export async function confirmerPaiement(paymentId: string) {
   }
 
   // Monteur indépendant chargé du dossier : sa part du paiement (après commission SHIFT UP)
-  await crediterMonteur(payment.id, p.id, p.assignedToId, payment.amount, (await lireTarifs()).commissionMonteurs);
+  const { commissionMonteurs } = await lireTarifs();
+  await crediterMonteur(payment.id, p.id, p.assignedToId, payment.amount, commissionMonteurs);
+  // Personne qui a amené ce client : sa commission (sur la part de SHIFT UP si un indépendant traite le dossier)
+  const independant = p.assignedToId ? (await profilMonteur(p.assignedToId))?.type === "INDEPENDANT" : false;
+  await crediterAffilies(payment, p, independant ? commissionMonteurs : 1);
 
   await prisma.auditLog.create({
     data: {

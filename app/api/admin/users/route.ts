@@ -131,3 +131,26 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });
   }
 }
+
+// ── DELETE ?id= — Supprime un compte client resté sans activité ──────────────
+export async function DELETE(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (session?.user?.role !== "ADMIN") return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+  const id = req.nextUrl.searchParams.get("id") ?? "";
+  const u = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, email: true, role: true, createdAt: true, affiliationCode: true, _count: { select: { prestations: true, assignedPrestations: true, payments: true, payoutRequests: true, sentMessages: true, receivedMessages: true, entreprises: true } } },
+  });
+  if (!u) return NextResponse.json({ error: "Compte introuvable." }, { status: 404 });
+  if (u.id === session.user.id || u.role !== "CLIENT") return NextResponse.json({ error: "Seul un compte client peut être supprimé." }, { status: 409 });
+  if (Object.values(u._count).some((n) => n > 0) || (await prisma.clientProfile.count({ where: { affiliatedBy: u.affiliationCode } })))
+    return NextResponse.json({ error: "Ce compte a des dossiers, des paiements, des messages, des entreprises ou des personnes rattachées : désactivez-le plutôt." }, { status: 409 });
+  await prisma.$transaction([
+    prisma.auditLog.updateMany({ where: { userId: id }, data: { userId: null } }),
+    prisma.chatSession.updateMany({ where: { userId: id }, data: { userId: null } }),
+    prisma.reglage.deleteMany({ where: { cle: `affilie:${id}` } }),
+    prisma.user.delete({ where: { id } }),
+    prisma.auditLog.create({ data: { userId: session.user.id, action: "ADMIN_USER_DELETED", entity: "User", entityId: id, details: { creeLe: u.createdAt.toISOString() } } }),
+  ]);
+  return NextResponse.json({ success: true });
+}
