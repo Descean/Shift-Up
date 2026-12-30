@@ -52,7 +52,6 @@ export interface FormationProps {
   reference?: string;
   echec?: boolean;
   attente?: boolean; // paiement pas encore validé par l'opérateur
-  commencee?: boolean;
   enLigne?: boolean;
   seances?: { date: string; titre: string }[];
   cloture?: string;
@@ -192,7 +191,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
               <div role="status">
                 <h2 className="font-syne font-bold text-primary text-xl">Inscriptions closes</h2>
                 <p className="text-gray-600 leading-relaxed mt-2 mb-5">
-                  {formation.commencee === false ? "Les inscriptions à cette session sont terminées." : `Cette session a eu lieu du ${effectiveDebut} au ${effectiveFin}.`} Écrivez-nous pour être prévenu(e) de la prochaine.
+                  Les inscriptions à cette session sont terminées. Écrivez-nous pour être prévenu(e) de la prochaine.
                 </p>
                 <a href={waLink(formation.whatsapp)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 min-h-[48px] rounded-xl bg-primary text-white font-semibold hover:bg-accent">
                   <i className="fab fa-whatsapp" aria-hidden /> Être prévenu(e) sur WhatsApp

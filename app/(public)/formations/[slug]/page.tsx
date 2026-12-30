@@ -75,6 +75,24 @@ const FORMATION_RICH_CONTENT: Record<string, {
     certificat: false,
     ogImage: { url: "/images/formations/montage-dossiers-2027.png", width: 1200, height: 630 },
   },
+  "mon-premier-dossier": {
+    about:
+      "Vous choisissez un appel d'offres et vous montez le dossier vous-même, une partie par semaine. Votre travail est corrigé avant la fin. Si vous n'avez pas encore d'entreprise, vous travaillez avec une entreprise d'exemple. Le groupe est limité à 20 personnes pour que chaque dossier soit corrigé.",
+    highlights: [
+      { icon: "fas fa-magnifying-glass", text: "Lire un appel d'offres et repérer ce qui élimine" },
+      { icon: "fas fa-folder-open",      text: "Réunir et vérifier les pièces demandées" },
+      { icon: "fas fa-toolbox",          text: "Rédiger l'offre technique" },
+      { icon: "fas fa-calculator",       text: "Calculer et présenter l'offre financière" },
+      { icon: "fas fa-circle-check",     text: "Contrôler le dossier avant de le déposer" },
+    ],
+    audience: [
+      "Débutants qui n'ont jamais monté de dossier", "Entrepreneurs et PME qui veulent répondre eux-mêmes",
+      "Assistants et comptables à qui l'on confie les dossiers", "Jeunes diplômés",
+    ],
+    inclusText: "supports de cours, correction de votre dossier",
+    certificat: false,
+    ogImage: { url: "/images/formations/mon-premier-dossier.png", width: 1200, height: 630 },
+  },
 };
 
 /** Heure de la requête (page rendue à chaque visite). */
@@ -211,7 +229,6 @@ export default async function FormationPage({ params, searchParams }: Props) {
         prixFCFA: formation.prixFCFA,
         placesRestantes,
         terminee: fin <= now,
-        commencee: formation.dateDebut.getTime() <= now,
         dureeJours,
         // Uniquement les dates : le lien de visioconférence n'est jamais envoyé à la page publique
         enLigne: session?.enLigne ?? false,
