@@ -13,6 +13,7 @@ import prisma from "@/lib/prisma";
 import { textePdf } from "@/lib/apercu";
 import { iaAnalyseDisponible, premieresPages } from "@/lib/ia-devis";
 import { deposerPdf } from "@/lib/whatsapp";
+import { adressesPdf } from "@/lib/avis-pdf";
 
 const MODELE = () => process.env.IA_MODELE_AVIS ?? process.env.IA_MODELE_ANALYSE ?? "claude-sonnet-5-5";
 const PAGES = 14;
@@ -69,27 +70,39 @@ const garder = (id: string, s: Stock) => {
 type Details = { avisPdf?: string | null; lieuAcquisitionDao?: string | null; nombreLots?: number | string | null; sigle?: string | null; documents?: { url: string; nom: string }[] };
 export const detailsAvis = (a: Pick<AvisMarche, "details">) => (a.details ?? {}) as Details;
 
-/** Adresse du PDF officiel, corrigée (espaces, accents, apostrophes mal codées par certains portails). */
-export function pdfAvis(a: Pick<AvisMarche, "details">): string | null {
-  const brut = detailsAvis(a).avisPdf;
-  if (!brut) return null;
-  try {
-    const u = new URL(brut.replace(/&(amp;)?#0?39;/g, "'").replace(/#/g, "%23"));
-    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
+/** Adresse la plus probable du PDF officiel (voir lib/avis-pdf.ts). */
+export const pdfAvis = (a: Pick<AvisMarche, "details">): string | null => adressesPdf(detailsAvis(a).avisPdf)[0] ?? null;
 export const nomPdf = (a: Pick<AvisMarche, "reference">) => `Avis_${a.reference.replace(/[^\p{L}\d._-]+/gu, "_").slice(0, 60)}.pdf`;
 
-async function telecharger(url: string): Promise<Buffer> {
-  const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ShiftUpVeille/1.0; +https://www.shiftup.bj)" }, signal: AbortSignal.timeout(30_000), cache: "no-store" });
-  if (!r.ok) throw new Error(`avis indisponible (HTTP ${r.status})`);
+const demander = (url: string, method = "GET") =>
+  fetch(url, { method, headers: { "User-Agent": "Mozilla/5.0 (compatible; ShiftUpVeille/1.0; +https://www.shiftup.bj)" }, signal: AbortSignal.timeout(method === "HEAD" ? 8_000 : 30_000), cache: "no-store" });
+
+/** Lien du PDF vérifié auprès du site officiel ; null s'il ne répond à aucune des adresses possibles. */
+export async function lienPdf(a: Pick<AvisMarche, "details">): Promise<string | null> {
+  for (const u of adressesPdf(detailsAvis(a).avisPdf)) if ((await demander(u, "HEAD").catch(() => null))?.ok) return u;
+  return null;
+}
+
+async function telecharger(a: Pick<AvisMarche, "details">): Promise<Buffer> {
+  let r: Response | null = null;
+  for (const u of adressesPdf(detailsAvis(a).avisPdf)) { r = await demander(u); if (r.status !== 404) break; }
+  if (!r?.ok) throw new Error(`avis indisponible (HTTP ${r?.status ?? "?"})`);
   const octets = Buffer.from(await r.arrayBuffer());
   if (octets.length > TAILLE_MAX) throw new Error("avis trop lourd");
   if (!octets.subarray(0, 1024).includes("%PDF")) throw new Error("le fichier n'est pas un PDF");
   return octets;
 }
+
+// Crédit de l'IA épuisé : on n'annonce plus de lecture au client, et on réessaie au bout de six heures
+const CLE_CREDIT = "ia-sans-credit";
+async function sansCredit() {
+  const r = await prisma.reglage.findUnique({ where: { cle: CLE_CREDIT } });
+  return Boolean(r && Date.now() - new Date((r.valeur as { le: string }).le).getTime() < 6 * 3_600_000);
+}
+const noterCredit = (epuise: boolean) => {
+  const valeur = { le: new Date().toISOString() };
+  return epuise ? prisma.reglage.upsert({ where: { cle: CLE_CREDIT }, update: { valeur }, create: { cle: CLE_CREDIT, valeur } }) : prisma.reglage.deleteMany({ where: { cle: CLE_CREDIT } });
+};
 
 async function interroger(a: AvisMarche, octets: Buffer): Promise<Lecture> {
   const { texte, pages } = await textePdf(octets, PAGES, 60_000).catch(() => ({ texte: "", pages: 1 }));
@@ -120,7 +133,8 @@ export async function lectureConnue(a: AvisMarche): Promise<Lecture | null | und
   const pdf = pdfAvis(a);
   if (!pdf || !iaAnalyseDisponible()) return null;
   const s = await lireStock(a.id);
-  return aJour(s, pdf) ? s!.lecture : undefined;
+  if (aJour(s, pdf)) return s!.lecture;
+  return (await sansCredit()) ? null : undefined;
 }
 
 /** Lit l'avis (ou reprend la lecture déjà faite). Ne lève jamais d'erreur : null si l'avis n'a pas pu être lu. */
@@ -131,11 +145,13 @@ export async function lireAvis(a: AvisMarche, { refaire = false } = {}): Promise
   if (!refaire && aJour(s, pdf)) return s!.lecture;
   const media = s?.pdf === pdf ? s.media : undefined;
   try {
-    const lecture = await interroger(a, await telecharger(pdf));
+    const lecture = await interroger(a, await telecharger(a));
     await garder(a.id, { pdf, le: new Date().toISOString(), lecture, media });
+    await noterCredit(false).catch(() => {});
     return lecture;
   } catch (e) {
     console.error("[avis] lecture", a.reference, e);
+    if (/credit balance/i.test((e as Error).message)) await noterCredit(true).catch(() => {});
     await garder(a.id, { pdf, le: new Date().toISOString(), lecture: null, echec: (e as Error).message.slice(0, 200), media }).catch(() => {});
     return null;
   }
@@ -151,7 +167,7 @@ export async function mediaAvis(a: AvisMarche): Promise<string | null> {
   const s = await lireStock(a.id);
   if (s?.pdf === pdf && s.media && Date.now() - new Date(s.media.le).getTime() < 25 * JOUR) return s.media.id;
   try {
-    const id = await deposerPdf(await telecharger(pdf), nomPdf(a));
+    const id = await deposerPdf(await telecharger(a), nomPdf(a));
     if (!id) return null;
     const media = { id, le: new Date().toISOString() };
     // Relu juste avant d'écrire : une lecture a pu se terminer entre-temps

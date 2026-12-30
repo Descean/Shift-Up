@@ -2,6 +2,7 @@
 /**
  * Espace client — Veille des appels d'offres : critères, état de l'abonnement, avis signalés.
  */
+import { adressesPdf } from "@/lib/avis-pdf";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
@@ -164,7 +165,7 @@ export default function VeillePage() {
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Link href={`/dashboard/client/nouvelle-demande?avis=${a.id}`} className="bg-primary text-white rounded-lg px-3 py-1.5 text-xs font-semibold hover:opacity-90"><i className="fas fa-folder-plus mr-1.5" />Monter ce dossier</Link>
                   {a.lien && <a href={a.lien} target="_blank" rel="noopener noreferrer" className="border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"><i className="fas fa-arrow-up-right-from-square mr-1.5" />Voir l&apos;avis</a>}
-                  {a.details?.avisPdf && <a href={a.details.avisPdf} target="_blank" rel="noopener noreferrer" className="border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"><i className="fas fa-file-pdf mr-1.5" />Avis en PDF</a>}
+                  {adressesPdf(a.details?.avisPdf)[0] && <a href={adressesPdf(a.details?.avisPdf)[0]} target="_blank" rel="noopener noreferrer" className="border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"><i className="fas fa-file-pdf mr-1.5" />Avis en PDF</a>}
                 </div>
               </article>
             );

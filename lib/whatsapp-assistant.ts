@@ -19,7 +19,7 @@ import type { AvisMarche, ConversationWhatsApp, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { envoyerBoutons, envoyerDocument, envoyerLien, envoyerListe, envoyerTexte, marquerLu, alerterEquipeWhatsApp } from "@/lib/whatsapp";
 import { lienWhatsApp, numeroInternational } from "@/lib/whatsapp-lien";
-import { avisOuverts, detailsAvis, lectureConnue, lireAvis, mediaAvis, nomPdf, pdfAvis, type Lecture } from "@/lib/avis-lecture";
+import { avisOuverts, detailsAvis, lectureConnue, lienPdf, lireAvis, mediaAvis, nomPdf, type Lecture } from "@/lib/avis-lecture";
 import { accesDossier, lienDemande, lienMonter, lireCoursier, retraitDossier } from "@/lib/avis-demande";
 import { iaDisponible, repondreIA } from "@/lib/ia";
 import { bilanPieces, dateLimiteFr, echeance, enAttenteClient, lireMontage, RESULTATS } from "@/lib/montage";
@@ -225,7 +225,7 @@ async function voirAvis(conv: ConversationWhatsApp, a: AvisMarche) {
   const e = media ? await envoyerDocument(conv.numero, media, nomPdf(a), `Avis ${a.reference}`) : null;
   if (e) await journaliser(conv.id, "ASSISTANT", `[PDF : ${nomPdf(a)}]`, e.id, e.ok ? "sent" : "failed");
   if (!e?.ok) {
-    const url = pdfAvis(a) ?? a.lien;
+    const url = (await lienPdf(a)) ?? a.lien;
     if (url) await lien(conv, `L'avis ${a.reference} se lit sur le site officiel.`, "Ouvrir l'avis", url);
     else await texte(conv, "Le texte de cet avis n'est pas en ligne. Écrivez ÉQUIPE et nous vous aidons à l'obtenir.");
   }
