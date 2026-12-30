@@ -37,6 +37,30 @@
  *   → Principe de moindre privilège (Article 21 Code du Numérique).
  */
 
+// Politique de sécurité du contenu. « cadres » : sites en plus autorisés dans un iframe.
+const csp = (cadres = "") => [
+  // Scripts : notre domaine + Google (Analytics) + Stripe + hCaptcha
+  "script-src 'self' 'unsafe-inline' https://*.googletagmanager.com https://*.google-analytics.com https://js.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
+  // Styles : notre domaine + Google Fonts + hCaptcha
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
+  // Images : notre domaine + Google Analytics + Supabase + data: URIs (SVG inline)
+  "img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com https://*.google.com https://*.supabase.co https://lh3.googleusercontent.com https://*.brevo.com",
+  // Fonts : notre domaine + Google Fonts + fonts gstatic pour PDF invoices
+  "font-src 'self' https://fonts.gstatic.com https://*.brevo.com",
+  // Connexions fetch/WebSocket : notre domaine + APIs externes
+  "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.google.com https://*.supabase.co https://api.fedapay.com https://sandbox-api.fedapay.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com wss://*.brevo.com",
+  // Iframes : Stripe + hCaptcha + documents du stockage (lecture des PDF dans l'espace monteur)
+  `frame-src 'self' https://*.supabase.co https://js.stripe.com https://hooks.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com${cadres}`,
+  // Sons : notes vocales servies par le stockage
+  "media-src 'self' blob: https://*.supabase.co",
+  // Toute ressource non couverte : uniquement notre domaine
+  "default-src 'self'",
+  // Bloque les formulaires qui soumettent vers des sites tiers non listés
+  "form-action 'self'",
+  // Bloque l'inclusion de notre site dans un iframe externe
+  "frame-ancestors 'self'",
+].join("; ");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // ── Configuration des images distantes autorisées ──────────────────────────
@@ -90,28 +114,7 @@ const nextConfig = {
           // Chaque directive est une règle d'autorisation par type de ressource.
           {
             key: "Content-Security-Policy",
-            value: [
-              // Scripts : notre domaine + Google (Analytics) + Stripe + hCaptcha
-              "script-src 'self' 'unsafe-inline' https://*.googletagmanager.com https://*.google-analytics.com https://js.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
-              // Styles : notre domaine + Google Fonts + hCaptcha
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
-              // Images : notre domaine + Google Analytics + Supabase + data: URIs (SVG inline)
-              "img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com https://*.google.com https://*.supabase.co https://lh3.googleusercontent.com https://*.brevo.com",
-              // Fonts : notre domaine + Google Fonts + fonts gstatic pour PDF invoices
-              "font-src 'self' https://fonts.gstatic.com https://*.brevo.com",
-              // Connexions fetch/WebSocket : notre domaine + APIs externes
-              "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.google.com https://*.supabase.co https://api.fedapay.com https://sandbox-api.fedapay.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com wss://*.brevo.com",
-              // Iframes : Stripe + hCaptcha + documents du stockage (lecture des PDF dans l'espace monteur)
-              "frame-src 'self' https://*.supabase.co https://js.stripe.com https://hooks.stripe.com https://hcaptcha.com https://*.hcaptcha.com https://*.brevo.com",
-              // Sons : notes vocales servies par le stockage
-              "media-src 'self' blob: https://*.supabase.co",
-              // Toute ressource non couverte : uniquement notre domaine
-              "default-src 'self'",
-              // Bloque les formulaires qui soumettent vers des sites tiers non listés
-              "form-action 'self'",
-              // Bloque l'inclusion de notre site dans un iframe externe
-              "frame-ancestors 'self'",
-            ].join("; "),
+            value: csp(),
           },
 
           // ── Empêche le sniffing MIME ───────────────────────────────────────
@@ -138,6 +141,16 @@ const nextConfig = {
           },
         ],
       },
+      // Pages de la salle vidéo : la caméra, le micro et le partage d'écran y sont permis, dans le cadre
+      // de Daily seulement (frame-src). Le lien personnel ne part vers aucun autre site (no-referrer).
+      ...["/ma-formation/:jeton", "/dashboard/admin/formations/salle/:slug"].map((source) => ({
+        source,
+        headers: [
+          { key: "Content-Security-Policy", value: csp(" https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net") },
+          { key: "Permissions-Policy", value: "camera=*, microphone=*, display-capture=*, geolocation=(), payment=(self https://js.stripe.com)" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      })),
     ];
   },
 };

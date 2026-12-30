@@ -33,3 +33,15 @@ export function finInscriptions(dateDebut: Date, s: SessionFormation | null) {
   const c = s?.cloture ? new Date(s.cloture).getTime() : Infinity;
   return Math.min(c, dateDebut.getTime());
 }
+
+/** La salle vidéo ouvre avant chaque séance, et laisse de la marge si la séance déborde. */
+export const AVANCE_SALLE = 15 * 60_000;
+export const MARGE_SALLE = 60 * 60_000;
+
+/** Séance en cours ou à venir, et moments où la salle ouvre et ferme pour les participants. */
+export function seanceCourante(s: SessionFormation, maintenant: number) {
+  const x = s.seances.find((y) => new Date(y.fin).getTime() + MARGE_SALLE > maintenant);
+  return x ? { ...x, ouvre: new Date(x.debut).getTime() - AVANCE_SALLE, ferme: new Date(x.fin).getTime() + MARGE_SALLE } : null;
+}
+
+export const fcfa = (n: number) => `${n.toLocaleString("fr-FR")} FCFA`;

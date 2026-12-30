@@ -7,7 +7,7 @@ import type { SessionFormation } from "@/lib/formations";
 export interface FormationAdmin {
   slug: string; titre: string; description: string | null; lieu: string;
   prixFCFA: number; placesMax: number; isActive: boolean; dateDebut: string;
-  inscrits: number; session: SessionFormation | null;
+  inscrits: number; doivent: number; resteTotal: number; session: SessionFormation | null;
 }
 type Seance = { jour: string; debut: string; fin: string; titre: string };
 type Brouillon = {
@@ -45,7 +45,7 @@ function depuis(f: FormationAdmin): Brouillon {
 const champ = "w-full text-sm border border-gray-200 rounded-xl px-3.5 py-2 outline-none focus:border-accent bg-white";
 const bouton = "text-sm font-semibold rounded-xl px-4 min-h-[40px] disabled:opacity-50";
 
-export default function SessionsFormation({ formations, onChange }: { formations: FormationAdmin[]; onChange: () => void }) {
+export default function SessionsFormation({ formations, salle, onChange }: { formations: FormationAdmin[]; salle: boolean; onChange: () => void }) {
   const [b, setB] = useState<Brouillon | null>(null);
   const [occupe, setOccupe] = useState(false);
   const maj = (x: Partial<Brouillon>) => setB((p) => (p ? { ...p, ...x } : p));
@@ -85,6 +85,7 @@ export default function SessionsFormation({ formations, onChange }: { formations
   }
 
   async function envoyerLien(f: FormationAdmin) {
+    if (!window.confirm(`Envoyer un e-mail et un message WhatsApp aux ${f.inscrits} inscrit(s) de « ${f.titre} » ?`)) return;
     const d = await envoyer({ action: "envoyer_lien", slug: f.slug });
     if (d) toast.success(`${d.inscrits} inscrit(s) : ${d.courriels} e-mail(s) et ${d.whatsapp} message(s) WhatsApp envoyés.`);
   }
@@ -105,10 +106,12 @@ export default function SessionsFormation({ formations, onChange }: { formations
           <div className="flex-1 min-w-[220px]">
             <p className="font-semibold text-primary text-sm">{f.titre}{!f.isActive && " (masquée)"}</p>
             <p className="text-xs text-gray-500">{f.inscrits} inscrit(s) sur {f.placesMax} · {f.prixFCFA.toLocaleString("fr-FR")} FCFA · /formations/{f.slug}</p>
-            <p className="text-xs text-gray-500">{f.session?.lienVisio ? "Lien de visioconférence enregistré" : "Lien de visioconférence à renseigner"}</p>
+            {f.inscrits > 0 && <p className="text-xs text-gray-700">Tout payé : {f.inscrits - f.doivent}{f.doivent > 0 && ` · Solde à recevoir : ${f.doivent} (${f.resteTotal.toLocaleString("fr-FR")} FCFA)`}</p>}
+            <p className="text-xs text-gray-500">{f.session?.lienVisio ? "Vidéo : lien extérieur enregistré" : salle ? "Vidéo : salle du site" : "Vidéo : salle du site à brancher (clé Daily)"}</p>
           </div>
           <button type="button" onClick={() => setB(depuis(f))} className={`${bouton} border border-gray-200 text-primary`}>Modifier</button>
-          <button type="button" disabled={occupe || !f.session?.lienVisio || !f.inscrits} onClick={() => envoyerLien(f)} className={`${bouton} bg-primary text-white`}>Envoyer le lien aux inscrits</button>
+          <button type="button" disabled={occupe || !f.inscrits} onClick={() => envoyerLien(f)} className={`${bouton} border border-gray-200 text-primary`}>Envoyer à chacun son lien</button>
+          <a href={`/dashboard/admin/formations/salle/${f.slug}`} className={`${bouton} bg-primary text-white inline-flex items-center`}>Ouvrir la salle</a>
         </div>
       ))}
 
@@ -140,7 +143,7 @@ export default function SessionsFormation({ formations, onChange }: { formations
           <div className="grid sm:grid-cols-[150px_110px_1fr] gap-3">
             <Libelle t="Clôture"><input type="date" className={champ} value={b.clotureJour} onChange={(e) => maj({ clotureJour: e.target.value })} /></Libelle>
             <Libelle t="À"><input type="time" className={champ} value={b.clotureHeure} onChange={(e) => maj({ clotureHeure: e.target.value })} /></Libelle>
-            <Libelle t="Lien de visioconférence (envoyé aux inscrits payés uniquement)"><input type="url" placeholder="https://" className={champ} value={b.lienVisio} onChange={(e) => maj({ lienVisio: e.target.value })} /></Libelle>
+            <Libelle t="Lien vidéo extérieur (vide : salle du site)"><input type="url" placeholder="https://" className={champ} value={b.lienVisio} onChange={(e) => maj({ lienVisio: e.target.value })} /></Libelle>
           </div>
           <label className="flex items-center gap-2 text-sm text-primary"><input type="checkbox" checked={b.isActive} onChange={(e) => maj({ isActive: e.target.checked })} /> Page visible et inscriptions ouvertes</label>
           <div className="flex gap-2">

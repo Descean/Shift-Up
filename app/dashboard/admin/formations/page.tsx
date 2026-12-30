@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import toast from "react-hot-toast";
 import { NON_PRECISE } from "@/lib/formations";
 import SessionsFormation, { type FormationAdmin } from "./SessionsFormation";
 
@@ -25,6 +26,8 @@ interface Inscription {
   status: Status;
   transactionRef: string | null;
   createdAt: string;
+  reste: number;       // ce que la personne doit encore
+  lien: string | null; // son lien personnel, une fois inscrite
   formation: { titre: string; slug: string; prixFCFA: number };
 }
 
@@ -37,6 +40,7 @@ const statusLabel: Record<Status, { label: string; cls: string }> = {
 export default function AdminFormationsPage() {
   const [inscriptions, setInscriptions] = useState<Inscription[]>([]);
   const [formations, setFormations] = useState<FormationAdmin[]>([]);
+  const [salle, setSalle] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -57,6 +61,7 @@ export default function AdminFormationsPage() {
         setInscriptions(d.inscriptions ?? []);
         setTotal(d.total ?? 0);
         setFormations(d.formations ?? []);
+        setSalle(Boolean(d.salle));
       })
       .finally(() => setLoading(false));
   }, [filterSlug, filterStatus, search]);
@@ -80,6 +85,18 @@ export default function AdminFormationsPage() {
     }
   };
 
+  const soldeRecu = async (i: Inscription) => {
+    if (!window.confirm(`Confirmer que ${i.prenom} ${i.nom} vous a remis ${i.reste.toLocaleString("fr-FR")} FCFA ? Son accès à la salle s'ouvre aussitôt.`)) return;
+    setUpdating(true);
+    try {
+      const res = await fetch(`/api/admin/formations/${i.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ soldeRecu: true }) });
+      if (res.ok) toast.success("Solde enregistré."); else toast.error((await res.json().catch(() => ({}))).error ?? "Erreur");
+      load(); setSelected(null);
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const confirmedCount = inscriptions.filter((i) => i.status === "PAIEMENT_CONFIRME").length;
   const pendingCount = inscriptions.filter((i) => i.status === "EN_ATTENTE_PAIEMENT").length;
   const totalRevenu = inscriptions
@@ -94,7 +111,7 @@ export default function AdminFormationsPage() {
         <p className="text-sm text-gray-400">Gérez les inscriptions et suivez les paiements</p>
       </div>
 
-      <SessionsFormation formations={formations} onChange={load} />
+      <SessionsFormation formations={formations} salle={salle} onChange={load} />
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
@@ -179,6 +196,7 @@ export default function AdminFormationsPage() {
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
                       {ins.methodePaiement}<br />
                       <span className="text-xs font-semibold text-green-600">{(ins.montantPaye || ins.formation.prixFCFA).toLocaleString("fr-FR")} FCFA</span>
+                      {ins.status === "PAIEMENT_CONFIRME" && ins.reste > 0 && <span className="block text-xs font-semibold text-amber-700">Reste {ins.reste.toLocaleString("fr-FR")} FCFA</span>}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border ${statusLabel[ins.status].cls}`}>
@@ -276,6 +294,15 @@ export default function AdminFormationsPage() {
                   ))}
                 </dl>
 
+                {selected.status === "PAIEMENT_CONFIRME" && (
+                  <div className="space-y-2 border-t border-gray-100 pt-3 text-sm">
+                    <p className="text-primary font-semibold">{selected.reste > 0 ? `Doit encore ${selected.reste.toLocaleString("fr-FR")} FCFA` : "Tout est payé"}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {selected.lien && <button type="button" onClick={() => navigator.clipboard.writeText(selected.lien!).then(() => toast.success("Lien copié."), () => toast.error("Copie impossible."))} className="rounded-xl border border-gray-200 px-4 py-2 font-semibold text-primary">Copier son lien personnel</button>}
+                      {selected.reste > 0 && <button type="button" disabled={updating} onClick={() => soldeRecu(selected)} className="rounded-xl bg-primary px-4 py-2 font-semibold text-white disabled:opacity-50">Solde reçu en main propre</button>}
+                    </div>
+                  </div>
+                )}
                 <div className="flex gap-2 pt-2">
                   {selected.status !== "PAIEMENT_CONFIRME" && (
                     <button

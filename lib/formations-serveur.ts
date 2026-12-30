@@ -1,7 +1,9 @@
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
-import { cleSession, dateSeance, schemaSession, FUSEAU, type SessionFormation } from "@/lib/formations";
-import { sendFormationReceipt, sendFormationInscriptionAdmin, sendFormationLien } from "@/lib/email";
+import type { Prisma } from "@prisma/client";
+import { cleSession, dateSeance, fcfa, schemaSession, FUSEAU, type SessionFormation } from "@/lib/formations";
+import { jetonFormation, lienFormation } from "@/lib/formations-acces";
+import { sendFormationReceipt, sendFormationInscriptionAdmin, sendFormationLien, sendFormationSolde } from "@/lib/email";
 import { alerterEquipe } from "@/lib/alertes";
 import { alerterEquipeWhatsApp, envoyerModele } from "@/lib/whatsapp";
 
@@ -20,6 +22,27 @@ export async function transactionFedaPay(id: string): Promise<{ status: string; 
   if (!r.ok) return null;
   const tx = (await r.json())["v1/transaction"];
   return tx ? { status: String(tx.status ?? ""), amount: Number(tx.amount ?? 0) } : null;
+}
+
+/** Crée une transaction FedaPay et renvoie l'adresse de sa page de paiement. */
+export async function creerTransactionFedaPay({ description, montant, retour, personne }: {
+  description: string; montant: number; retour: string; personne: { prenom: string; nom: string; email: string; telephone: string };
+}): Promise<{ id: string; url: string } | { erreur: string }> {
+  const base = process.env.FEDAPAY_ENVIRONMENT === "live" ? "https://api.fedapay.com" : "https://sandbox-api.fedapay.com";
+  const [firstname, ...suite] = `${personne.prenom} ${personne.nom}`.split(" ");
+  const r = await fetch(`${base}/v1/transactions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.FEDAPAY_SECRET_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      description, amount: montant, currency: { iso: "XOF" }, callback_url: retour,
+      customer: { email: personne.email, firstname, lastname: suite.join(" ") || firstname, phone_number: { number: personne.telephone, country: "BJ" } },
+    }),
+  });
+  const x = await r.json().catch(() => ({}));
+  const tx = x["v1/transaction"];
+  if (r.ok && tx?.id && tx?.payment_url) return { id: String(tx.id), url: String(tx.payment_url) };
+  console.error("FedaPay création:", r.status, JSON.stringify(x));
+  return { erreur: x.message ?? "réponse incomplète" };
 }
 
 /** « transferred » : payé, puis reversé sur le compte de SHIFT UP. */
@@ -44,7 +67,118 @@ export function signatureFedaPayValide(brut: string, entete: string | null, secr
 }
 
 type InscriptionComplete = NonNullable<Awaited<ReturnType<typeof chargerInscription>>>;
-const chargerInscription = (id: string) => prisma.formationInscription.findUnique({ where: { id }, include: { formation: true } });
+export const chargerInscription = (id: string) => prisma.formationInscription.findUnique({ where: { id }, include: { formation: true } });
+
+// ─── Solde d'une inscription réservée avec un acompte ─────────────────────────
+// Table Reglage, sans changement de schéma :
+//   « formation-prix:<inscription> »  { prix }                              prix convenu à l'inscription
+//   « formation-solde:<transaction> » { inscriptionId, montant, etat }      etat : attente | paye | echec
+const clePrix = (id: string) => `formation-prix:${id}`;
+const PREFIXE_SOLDE = "formation-solde:";
+type Solde = { inscriptionId: string; montant: number; etat: "attente" | "paye" | "echec" };
+type PourReste = { id: string; status: string; typeInscription: string; montantPaye: number; formation: { prixFCFA: number } };
+
+/** Garde le prix convenu : un changement de tarif ne touche pas ceux qui ont déjà réservé. */
+export const figerPrix = (inscriptionId: string, prix: number) =>
+  prisma.reglage.create({ data: { cle: clePrix(inscriptionId), valeur: { prix } } });
+
+/** Ce que chaque inscription doit encore, en FCFA (0 : tout est payé). */
+export async function restesDus(liste: PourReste[]): Promise<Record<string, number>> {
+  const acomptes = liste.filter((i) => i.typeInscription === "ACOMPTE");
+  const prix = acomptes.length ? await prisma.reglage.findMany({ where: { cle: { in: acomptes.map((i) => clePrix(i.id)) } } }) : [];
+  const convenu = new Map(prix.map((p) => [p.cle, Number((p.valeur as { prix?: number }).prix)]));
+  return Object.fromEntries(liste.map((i) => [
+    i.id, i.typeInscription === "ACOMPTE" ? Math.max(0, (convenu.get(clePrix(i.id)) || i.formation.prixFCFA) - i.montantPaye) : 0,
+  ]));
+}
+export const resteDu = async (i: PourReste) => (await restesDus([i]))[i.id];
+
+/** Ouvre le paiement du solde. Un paiement déjà fait mais pas encore signalé au site est d'abord enregistré. */
+export async function ouvrirPaiementSolde(id: string): Promise<{ url: string } | { paye: true } | { erreur: string }> {
+  const essais = await prisma.reglage.findMany({
+    where: { cle: { startsWith: PREFIXE_SOLDE }, AND: [{ valeur: { path: ["inscriptionId"], equals: id } }, { valeur: { path: ["etat"], equals: "attente" } }] },
+  });
+  for (const e of essais) await verifierSolde(e.cle.slice(PREFIXE_SOLDE.length));
+
+  const ins = await chargerInscription(id);
+  if (!ins || ins.status !== "PAIEMENT_CONFIRME") return { erreur: "Cette inscription n'est pas confirmée." };
+  const montant = await resteDu(ins);
+  if (montant <= 0) return { paye: true };
+  const tx = await creerTransactionFedaPay({
+    description: `Solde : ${ins.formation.titre} — Réf. ${ins.reference}`, montant, personne: ins,
+    retour: `${APP_URL}/api/formations/solde/retour?jeton=${jetonFormation(ins.id)}`,
+  });
+  if ("erreur" in tx) return { erreur: "La page de paiement n'a pas pu s'ouvrir. Réessayez dans un instant." };
+  const valeur: Solde = { inscriptionId: ins.id, montant, etat: "attente" };
+  await prisma.reglage.create({ data: { cle: `${PREFIXE_SOLDE}${tx.id}`, valeur } });
+  return { url: tx.url };
+}
+
+/** Enregistre un solde reçu en main propre ou hors du site. */
+export async function solderHorsLigne(id: string): Promise<boolean> {
+  const ins = await chargerInscription(id);
+  if (!ins || ins.status !== "PAIEMENT_CONFIRME") return false;
+  const reste = await resteDu(ins);
+  if (reste <= 0) return false;
+  const { count } = await prisma.formationInscription.updateMany({ where: { id, montantPaye: ins.montantPaye }, data: { montantPaye: { increment: reste } } });
+  if (count) await notifierSolde(id, reste, false);
+  return count > 0;
+}
+
+/**
+ * Relit chez FedaPay une transaction de solde et met à jour l'inscription.
+ * Sans effet si elle est déjà enregistrée : le retour du navigateur et le webhook peuvent arriver ensemble.
+ */
+export async function verifierSolde(txId: string): Promise<"inconnue" | "paye" | "attente" | "echec" | "indisponible"> {
+  const cle = `${PREFIXE_SOLDE}${txId}`;
+  const solde = (await prisma.reglage.findUnique({ where: { cle } }))?.valeur as Solde | undefined;
+  if (!solde) return "inconnue";
+  if (solde.etat === "paye") return "paye";
+  const tx = await transactionFedaPay(txId);
+  if (!tx) return "indisponible";
+  const pasEncorePaye: Prisma.ReglageWhereInput = { cle, NOT: { valeur: { path: ["etat"], equals: "paye" } } };
+
+  if (PAYES.includes(tx.status) && tx.amount >= solde.montant) {
+    const nouveau = await prisma.$transaction(async (t) => {
+      const { count } = await t.reglage.updateMany({ where: pasEncorePaye, data: { valeur: { ...solde, etat: "paye" } } });
+      if (count) await t.formationInscription.update({ where: { id: solde.inscriptionId }, data: { montantPaye: { increment: solde.montant } } });
+      return count > 0;
+    });
+    if (nouveau) await notifierSolde(solde.inscriptionId, solde.montant, true);
+    return "paye";
+  }
+  const motif = motifEchec(tx.status);
+  if (!motif) return "attente";
+  const { count } = await prisma.reglage.updateMany({ where: { cle, valeur: { path: ["etat"], equals: "attente" } }, data: { valeur: { ...solde, etat: "echec" } } });
+  const ins = count ? await chargerInscription(solde.inscriptionId) : null;
+  if (ins) {
+    await alerterEquipe({
+      type: "PAIEMENT", titre: `Solde non payé — ${ins.prenom} ${ins.nom}`,
+      texte: `Solde de ${fcfa(solde.montant)} pour « ${ins.formation.titre} » : ${motif}. Appelez ${ins.prenom} ${ins.nom} au ${ins.telephone}.`,
+      lignes: lignesInscrit({ ...ins, montantPaye: solde.montant }, ins.formation.titre), lien: "/dashboard/admin/formations", repondreA: ins.email,
+    });
+  }
+  return "echec";
+}
+
+async function notifierSolde(id: string, montant: number, enLigne: boolean) {
+  const ins = await chargerInscription(id);
+  if (!ins) return;
+  const session = await lireSession(ins.formation.slug);
+  const prix = Number(((await prisma.reglage.findUnique({ where: { cle: clePrix(id) } }))?.valeur as { prix?: number } | undefined)?.prix) || ins.formation.prixFCFA;
+  const double = enLigne && ins.montantPaye > prix;
+  const r = await Promise.allSettled([
+    sendFormationSolde({ to: ins.email, prenom: ins.prenom, formation: ins.formation.titre, montant, total: ins.montantPaye, reference: ins.reference, lien: lienFormation(id), enLigne: session?.enLigne ?? false }),
+    ...(enLigne ? [alerterEquipe({
+      type: "PAIEMENT", titre: `${double ? "Solde payé deux fois" : "Solde payé"} — ${ins.prenom} ${ins.nom}`,
+      texte: double
+        ? `${ins.prenom} ${ins.nom} a payé ${fcfa(ins.montantPaye)} pour « ${ins.formation.titre} », soit ${fcfa(ins.montantPaye - prix)} de trop à lui rendre.`
+        : `${ins.prenom} ${ins.nom} a payé ${fcfa(montant)} : la formation « ${ins.formation.titre} » est entièrement réglée.`,
+      lignes: lignesInscrit(ins, ins.formation.titre), lien: "/dashboard/admin/formations", repondreA: ins.email,
+    })] : []),
+  ]);
+  r.forEach((x) => x.status === "rejected" && console.error("[formations] solde", x.reason));
+}
 
 /**
  * Confirme une inscription payée et prévient le participant et l'équipe, une seule fois
@@ -110,7 +244,15 @@ export async function rattraperInscriptions() {
     try { if ((await confirmerParTransaction(transactionRef!)) === "traitee") relues++; }
     catch (e) { console.error("[formations] rattrapage", transactionRef, e); }
   }
-  return { enAttente: attente.length, relues };
+  const soldes = await prisma.reglage.findMany({
+    where: { cle: { startsWith: PREFIXE_SOLDE }, valeur: { path: ["etat"], equals: "attente" }, updatedAt: { gte: new Date(maintenant - 30 * 86_400_000), lte: new Date(maintenant - 30 * 60_000) } },
+    select: { cle: true }, take: 100,
+  });
+  for (const { cle } of soldes) {
+    try { await verifierSolde(cle.slice(PREFIXE_SOLDE.length)); }
+    catch (e) { console.error("[formations] rattrapage solde", cle, e); }
+  }
+  return { enAttente: attente.length, relues, soldesRelus: soldes.length };
 }
 
 /**
@@ -119,7 +261,10 @@ export async function rattraperInscriptions() {
  */
 export async function confirmerParTransaction(id: string): Promise<"inconnue" | "traitee" | "indisponible"> {
   const ins = await prisma.formationInscription.findFirst({ where: { transactionRef: id } });
-  if (!ins) return "inconnue";
+  if (!ins) {
+    const solde = await verifierSolde(id);
+    return solde === "inconnue" || solde === "indisponible" ? solde : "traitee";
+  }
   if (ins.status === "PAIEMENT_CONFIRME") return "traitee";
   const tx = await transactionFedaPay(id);
   if (!tx) return "indisponible";
@@ -134,12 +279,13 @@ async function notifierInscrit(ins: InscriptionComplete, avecEquipe: boolean) {
   const session = await lireSession(f.slug);
   const fmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: FUSEAU });
   const seances = session?.seances.map((s) => ({ date: dateSeance(s), titre: s.titre }));
+  const reste = await resteDu(ins);
   const envois: Promise<unknown>[] = [
     sendFormationReceipt({
       to: ins.email, prenom: ins.prenom, nom: ins.nom, formation: f.titre,
       dateDebut: fmt.format(f.dateDebut), dateFin: fmt.format(f.dateFin), lieu: f.lieu,
       prixFCFA: ins.montantPaye || f.prixFCFA, reference: ins.reference, methodePaiement: ins.methodePaiement,
-      enLigne: session?.enLigne, seances, lienVisio: session?.lienVisio,
+      enLigne: session?.enLigne, seances, lien: lienFormation(ins.id), reste,
     }),
   ];
   if (session?.enLigne) envois.push(whatsappInscrit(ins, session));
@@ -149,7 +295,7 @@ async function notifierInscrit(ins: InscriptionComplete, avecEquipe: boolean) {
         prenom: ins.prenom, nom: ins.nom, email: ins.email, telephone: ins.telephone, formation: f.titre,
         reference: ins.reference, structure: ins.structure, secteur: ins.secteur, methodePaiement: ins.methodePaiement,
       }),
-      alerterEquipeWhatsApp("Inscription payée", `${ins.prenom} ${ins.nom} — ${f.titre}`, "/dashboard/admin/formations"),
+      alerterEquipeWhatsApp("Inscription payée", `${ins.prenom} ${ins.nom} — ${f.titre}${reste ? ` (acompte, reste ${fcfa(reste)})` : ""}`, "/dashboard/admin/formations"),
     );
   }
   const r = await Promise.allSettled(envois);
@@ -159,19 +305,21 @@ async function notifierInscrit(ins: InscriptionComplete, avecEquipe: boolean) {
 function whatsappInscrit(ins: InscriptionComplete, session: SessionFormation) {
   const prochaine = session.seances.find((s) => new Date(s.fin).getTime() > Date.now()) ?? session.seances[0];
   return envoyerModele(ins.telephone, "shiftup_formation", [
-    ins.prenom, ins.formation.titre, dateSeance(prochaine), session.lienVisio || `${APP_URL}/formations/${ins.formation.slug}`,
+    ins.prenom, ins.formation.titre, dateSeance(prochaine), lienFormation(ins.id),
   ]);
 }
 
-/** Envoie (ou renvoie) le lien de visioconférence à tous les inscrits payés. */
+/** Envoie (ou renvoie) à chaque inscrit son lien personnel : la salle s'il a tout payé, sinon le paiement du solde. */
 export async function envoyerLienAuxInscrits(slug: string) {
   const session = await lireSession(slug);
-  if (!session?.lienVisio) return { erreur: "Enregistrez d'abord le lien de visioconférence." };
+  if (!session) return { erreur: "Cette session n'est pas enregistrée." };
   const inscrits = await prisma.formationInscription.findMany({ where: { formation: { slug }, status: "PAIEMENT_CONFIRME" }, include: { formation: true } });
+  const restes = await restesDus(inscrits);
+  const seances = session.seances.map((s) => ({ date: dateSeance(s), titre: s.titre }));
   let courriels = 0, whatsapp = 0;
   for (const ins of inscrits) {
     const [c, w] = await Promise.allSettled([
-      sendFormationLien({ to: ins.email, prenom: ins.prenom, formation: ins.formation.titre, lienVisio: session.lienVisio, seances: session.seances.map((s) => ({ date: dateSeance(s), titre: s.titre })) }),
+      sendFormationLien({ to: ins.email, prenom: ins.prenom, formation: ins.formation.titre, lien: lienFormation(ins.id), reste: restes[ins.id], seances }),
       whatsappInscrit(ins, session),
     ]);
     if (c.status === "fulfilled" && !c.value.error) courriels++;

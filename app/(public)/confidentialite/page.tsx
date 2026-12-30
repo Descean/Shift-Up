@@ -134,6 +134,7 @@ Pour toute question relative à vos données ou pour exercer vos droits, contact
 - Vercel (hébergement web, USA) — certifié SOC 2 Type 2.
 - Google (analytics, IA) — adhère au Data Privacy Framework.
 - FedaPay (paiements mobile money, Bénin).
+- Daily (salle vidéo des formations en ligne, USA) : votre nom, votre image et votre voix pendant les séances.
 - Stripe (paiements carte bancaire, USA) — certifié PCI-DSS.
 
 Ces prestataires n'utilisent vos données que pour les finalités pour lesquelles ils ont été mandatés.

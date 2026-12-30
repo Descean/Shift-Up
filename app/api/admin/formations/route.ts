@@ -4,7 +4,9 @@ import { authOptions } from "@/lib/auth";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { cleSession, schemaSession } from "@/lib/formations";
-import { envoyerLienAuxInscrits, lireSession } from "@/lib/formations-serveur";
+import { envoyerLienAuxInscrits, lireSession, restesDus } from "@/lib/formations-serveur";
+import { lienFormation } from "@/lib/formations-acces";
+import { salleConfiguree } from "@/lib/salle-video";
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
@@ -47,12 +49,21 @@ export async function GET(req: NextRequest) {
     prisma.formationInscription.count({ where }),
     prisma.formation.findMany({
       orderBy: { dateDebut: "desc" },
-      include: { _count: { select: { inscriptions: { where: { status: "PAIEMENT_CONFIRME" } } } } },
+      include: { inscriptions: { where: { status: "PAIEMENT_CONFIRME" }, select: { id: true, status: true, typeInscription: true, montantPaye: true } } },
     }),
   ]);
 
-  const sessions = await Promise.all(formations.map(async ({ _count, ...f }) => ({ ...f, inscrits: _count.inscriptions, session: await lireSession(f.slug) })));
-  return NextResponse.json({ inscriptions, total, formations: sessions });
+  const [restes, sessions] = await Promise.all([
+    restesDus(inscriptions),
+    Promise.all(formations.map(async ({ inscriptions: payes, ...f }) => {
+      const dus = Object.values(await restesDus(payes.map((i) => ({ ...i, formation: f })))).filter((n) => n > 0);
+      return { ...f, inscrits: payes.length, doivent: dus.length, resteTotal: dus.reduce((a, n) => a + n, 0), session: await lireSession(f.slug) };
+    })),
+  ]);
+  return NextResponse.json({
+    inscriptions: inscriptions.map((i) => ({ ...i, reste: restes[i.id], lien: i.status === "PAIEMENT_CONFIRME" ? lienFormation(i.id) : null })),
+    total, formations: sessions, salle: salleConfiguree(),
+  });
 }
 
 const schemaFormation = z.object({
@@ -72,7 +83,7 @@ const schemaFormation = z.object({
 });
 const schemaPost = z.union([schemaFormation, z.object({ action: z.literal("envoyer_lien"), slug: z.string().min(1) })]);
 
-/** POST : crée ou met à jour une session, ou envoie le lien de visioconférence aux inscrits payés. */
+/** POST : crée ou met à jour une session, ou envoie à chaque inscrit son lien personnel. */
 export async function POST(req: NextRequest) {
   if (!(await requireAdmin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
   const corps = await req.json().catch(() => null);

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { rateLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyCaptcha } from "@/lib/captcha";
 import { finInscriptions, NON_PRECISE } from "@/lib/formations";
-import { lireSession, signalerEchec, signalerInscription } from "@/lib/formations-serveur";
+import { creerTransactionFedaPay, figerPrix, lireSession, signalerEchec, signalerInscription } from "@/lib/formations-serveur";
 
 // trim AVANT min() : rejette les champs composés uniquement d'espaces
 // .max() → .transform(trim) → .pipe(min) garantit l'ordre correct des validations
@@ -96,70 +96,32 @@ export async function POST(req: NextRequest) {
     });
 
     // Créer la transaction FedaPay
-    const isLive = process.env.FEDAPAY_ENVIRONMENT === "live";
-    const apiBase = isLive
-      ? "https://api.fedapay.com"
-      : "https://sandbox-api.fedapay.com";
-    const authHeader = {
-      Authorization: `Bearer ${process.env.FEDAPAY_SECRET_KEY}`,
-      "Content-Type": "application/json",
-    };
-
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-    const callbackUrl = `${appUrl}/api/formations/webhook/fedapay?inscriptionId=${inscription.id}`;
-
-    const [firstName, ...lastParts] = `${data.prenom} ${data.nom}`.split(" ");
-    const customer: Record<string, unknown> = {
-      email: data.email,
-      firstname: firstName,
-      lastname: lastParts.join(" ") || firstName,
-      phone_number: { number: data.telephone, country: "BJ" },
-    };
-
-    const txRes = await fetch(`${apiBase}/v1/transactions`, {
-      method: "POST",
-      headers: authHeader,
-      body: JSON.stringify({
-        description: data.typeInscription === "ACOMPTE"
-          ? `Acompte réservation : ${formation.titre} — Réf. ${reference}`
-          : `Formation : ${formation.titre} — Réf. ${reference}`,
-        amount: montantPaye,
-        currency: { iso: "XOF" },
-        callback_url: callbackUrl,
-        customer,
-      }),
+    const tx = await creerTransactionFedaPay({
+      description: data.typeInscription === "ACOMPTE"
+        ? `Acompte réservation : ${formation.titre} — Réf. ${reference}`
+        : `Formation : ${formation.titre} — Réf. ${reference}`,
+      montant: montantPaye, personne: data,
+      retour: `${process.env.NEXT_PUBLIC_APP_URL ?? ""}/api/formations/webhook/fedapay?inscriptionId=${inscription.id}`,
     });
-
-    const txData = await txRes.json();
-
-    if (!txRes.ok) {
-      console.error("FedaPay create error:", JSON.stringify(txData));
+    if ("erreur" in tx) {
       after(() => signalerEchec(inscription, formation.titre, "la page de paiement FedaPay n'a pas pu s'ouvrir"));
       await prisma.formationInscription.delete({ where: { id: inscription.id } });
-      return NextResponse.json({ error: "Erreur FedaPay : " + (txData.message ?? "réponse invalide") }, { status: 502 });
+      return NextResponse.json({ error: `Erreur FedaPay : ${tx.erreur}` }, { status: 502 });
     }
 
-    const tx = txData["v1/transaction"];
-    const fedapayId = tx?.id;
-    const checkoutUrl: string = tx?.payment_url ?? "";
-
-    if (!fedapayId || !checkoutUrl) {
-      console.error("FedaPay réponse incomplète:", JSON.stringify(txData));
-      after(() => signalerEchec(inscription, formation.titre, "la page de paiement FedaPay n'a pas pu s'ouvrir"));
-      await prisma.formationInscription.delete({ where: { id: inscription.id } });
-      return NextResponse.json({ error: "Réponse FedaPay incomplète." }, { status: 502 });
-    }
+    // Prix convenu : base du solde à payer plus tard
+    if (data.typeInscription === "ACOMPTE") await figerPrix(inscription.id, formation.prixFCFA);
 
     // Stocker la référence FedaPay dans l'inscription
     await prisma.formationInscription.update({
       where: { id: inscription.id },
-      data: { transactionRef: String(fedapayId) },
+      data: { transactionRef: tx.id },
     });
 
     // Après la réponse : la personne n'attend pas l'envoi des alertes pour arriver sur la page de paiement
     after(() => signalerInscription(inscription, formation.titre));
 
-    return NextResponse.json({ inscriptionId: inscription.id, reference, checkoutUrl });
+    return NextResponse.json({ inscriptionId: inscription.id, reference, checkoutUrl: tx.url });
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json({ error: "Données invalides." }, { status: 422 });

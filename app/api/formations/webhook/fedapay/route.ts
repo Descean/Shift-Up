@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { cheminFormation } from "@/lib/formations-acces";
 import { confirmerInscription, echecInscription, motifEchec, PAYES, transactionFedaPay } from "@/lib/formations-serveur";
 
 /**
@@ -23,7 +24,9 @@ export async function GET(req: NextRequest) {
     if (!ins) return aller("/paiement/echec?type=formation&reason=not_found");
 
     const page = `/formations/${ins.formation.slug}`;
-    if (ins.status === "PAIEMENT_CONFIRME") return aller(`${page}?succes=1&ref=${ins.reference}`);
+    // Seul le payeur connaît sa transaction : il arrive sur son espace personnel
+    const espace = `${cheminFormation(ins.id)}?paye=1`;
+    if (ins.status === "PAIEMENT_CONFIRME") return aller(transactionId && ins.transactionRef === transactionId ? espace : `${page}?succes=1&ref=${ins.reference}`);
     // La transaction doit être celle créée pour cette inscription
     if (!transactionId || ins.transactionRef !== transactionId) return aller(`${page}?echec=1`);
 
@@ -35,7 +38,7 @@ export async function GET(req: NextRequest) {
       return aller(`${page}?echec=1`);
     }
     await confirmerInscription(ins.id);
-    return aller(`${page}?succes=1&ref=${ins.reference}`);
+    return aller(espace);
   } catch (error) {
     console.error("Formations FedaPay retour:", error);
     return aller("/paiement/echec?type=formation&reason=error");

@@ -109,7 +109,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
   // ── Page de succès ─────────────────────────────────────────────────────────
   if (formation.succes) {
     const etapes = formation.enLigne
-      ? ["Ouvrez votre boîte e-mail, y compris les indésirables : la confirmation vous a été envoyée.", "Gardez le lien de la visioconférence, reçu par e-mail ou sur WhatsApp.", "Connectez-vous quelques minutes avant chaque séance."]
+      ? ["Ouvrez votre boîte e-mail, y compris les indésirables : la confirmation vous a été envoyée.", "Gardez votre lien personnel, reçu par e-mail ou sur WhatsApp.", "Ouvrez-le quelques minutes avant chaque séance pour entrer dans la salle vidéo."]
       : ["Vérifiez votre e-mail : votre billet vous a été envoyé.", "Gardez le billet, il sert de passe d'entrée.", "Le lieu exact est communiqué 3 jours avant la formation."];
     return (
       <div className="min-h-screen bg-paper">
@@ -216,7 +216,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
                     <input {...register("nom")} autoComplete="family-name" className={inputCls(!!errors.nom)} />
                   </Field>
                 </div>
-                <Field label="Adresse e-mail" error={errors.email?.message} hint={formation.enLigne ? "Le lien de la visioconférence y sera envoyé." : "Votre billet y sera envoyé."}>
+                <Field label="Adresse e-mail" error={errors.email?.message} hint={formation.enLigne ? "Votre lien personnel y sera envoyé." : "Votre billet y sera envoyé."}>
                   <input type="email" inputMode="email" autoComplete="email" {...register("email")} className={inputCls(!!errors.email)} />
                 </Field>
                 <Field label="Numéro WhatsApp" error={errors.telephone?.message}>
@@ -226,7 +226,7 @@ export default function FormationForm({ formation }: { formation: FormationProps
                 {acomptePossible && (
                   <fieldset>
                     <legend className="text-sm font-semibold text-primary mb-2">Règlement</legend>
-                    {([["COMPLET", `Payer en une fois : ${effectivePrix.toLocaleString("fr-FR")} FCFA`], ["ACOMPTE", `Réserver avec ${ACOMPTE.toLocaleString("fr-FR")} FCFA, non remboursables, et payer ${(effectivePrix - ACOMPTE).toLocaleString("fr-FR")} FCFA le premier jour`]] as const).map(([v, l]) => (
+                    {([["COMPLET", `Payer en une fois : ${effectivePrix.toLocaleString("fr-FR")} FCFA`], ["ACOMPTE", `Réserver avec ${ACOMPTE.toLocaleString("fr-FR")} FCFA, non remboursables, et payer ${(effectivePrix - ACOMPTE).toLocaleString("fr-FR")} FCFA avant ${formation.enLigne ? "la première séance" : "le premier jour"}`]] as const).map(([v, l]) => (
                       <label key={v} className="flex gap-3 py-1.5 text-sm text-gray-700 cursor-pointer">
                         <input type="radio" name="reglement" checked={typeInscription === v} onChange={() => setTypeInscription(v)} className="accent-accent mt-0.5" />{l}
                       </label>

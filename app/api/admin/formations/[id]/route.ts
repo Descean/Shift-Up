@@ -3,11 +3,12 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
-import { confirmerInscription } from "@/lib/formations-serveur";
+import { confirmerInscription, solderHorsLigne } from "@/lib/formations-serveur";
 
-const schema = z.object({
-  status: z.enum(["EN_ATTENTE_PAIEMENT", "PAIEMENT_CONFIRME", "ANNULEE"]),
-});
+const schema = z.union([
+  z.object({ status: z.enum(["EN_ATTENTE_PAIEMENT", "PAIEMENT_CONFIRME", "ANNULEE"]) }),
+  z.object({ soldeRecu: z.literal(true) }), // solde encaissé hors du site
+]);
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
@@ -26,7 +27,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const { status } = schema.parse(body);
+    const demande = schema.parse(body);
 
     const prev = await prisma.formationInscription.findUnique({
       where: { id },
@@ -34,6 +35,11 @@ export async function PATCH(
     });
 
     if (!prev) return NextResponse.json({ error: "Inscription introuvable." }, { status: 404 });
+
+    if ("soldeRecu" in demande) {
+      return (await solderHorsLigne(id)) ? NextResponse.json({ success: true }) : NextResponse.json({ error: "Aucun solde à enregistrer pour cette inscription." }, { status: 409 });
+    }
+    const { status } = demande;
 
     // Confirmation manuelle : même envoi (e-mail, WhatsApp) que pour un paiement en ligne
     const updated = status === "PAIEMENT_CONFIRME"
