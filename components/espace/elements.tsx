@@ -19,7 +19,7 @@ export function BadgeEtat({ etat, petit = false }: { etat: EtatDossier; petit?: 
 export function joursAvant(dateLimite?: string | null) {
   if (!dateLimite) return null;
   const fin = new Date(`${dateLimite}T23:59:59+01:00`).getTime();
-  return Math.ceil((fin - Date.now()) / 86_400_000);
+  return Math.floor((fin - Date.now()) / 86_400_000); // 0 = dernier jour
 }
 
 export function CompteRebours({ dateLimite }: { dateLimite?: string | null }) {

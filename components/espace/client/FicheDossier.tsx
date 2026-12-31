@@ -94,7 +94,7 @@ export default function FicheDossier({ id }: { id: string }) {
             sousTitre={`${d.reference}${d.infos.nature ? ` • ${libelleLivraison(d.infos.livraison)}` : ""}${d.infos.urgence === "express" ? " • Express" : ""}`} dateLimite={d.infos.dateLimite} etiquette={d.infos.nature ? "Clôture du marché" : "Échéance souhaitée"} />
         </div>
 
-        <div className="grid gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid grid-cols-1 gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-5">
             {d.etat === "a_chiffrer" && (
               <Carte className="py-10 text-center">

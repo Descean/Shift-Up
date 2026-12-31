@@ -99,7 +99,7 @@ export default function FicheEquipe({ id }: { id: string }) {
             extra={<p className="mt-1 text-xs text-gray-500"><i className="far fa-user mr-1" />{d.client?.nom} · {d.client?.email}{d.entreprise ? ` · ${d.entreprise}` : ""}{d.charge ? ` · chargé : ${d.charge.nom}` : ""}</p>} />
         </div>
 
-        <div className="grid gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid grid-cols-1 gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="space-y-5">
             {fichiers.length > 0 && (
               <button type="button" onClick={() => setLecture(fichiers[0].url)}

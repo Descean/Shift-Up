@@ -69,7 +69,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
   const modifie = p.status !== "EN_ATTENTE";
-  await messageSysteme(id, `${modifie ? "Devis modifié" : "Devis envoyé"} : ${d.total.toLocaleString("fr-FR")} F, dont ${d.acompte.toLocaleString("fr-FR")} F d'acompte pour démarrer. Le client est prévenu par e-mail.`, a.session.user.id);
+  await messageSysteme(id, `${modifie ? "Devis modifié" : "Devis envoyé"} : ${d.total.toLocaleString("fr-FR")} F, dont ${d.acompte.toLocaleString("fr-FR")} F d'acompte pour démarrer.`, a.session.user.id);
   await prevenirClientDevis(id, titre, d.acompte).catch((e) => console.error("[devis] courriel client", e));
   await prisma.prestation.update({ where: { id }, data: { customFields: { ...cf, devisPrevenuLe: new Date().toISOString() } as Prisma.InputJsonValue } });
   await avertirClient(id, "DEVIS", "Votre devis est prêt", `${d.total.toLocaleString("fr-FR")} F. Payez l'acompte de ${d.acompte.toLocaleString("fr-FR")} F pour démarrer le montage.`, { courriel: false });
