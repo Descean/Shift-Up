@@ -97,9 +97,15 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-/** DELETE ?id= — Supprime le service d'un prestataire s'il n'a reçu aucune commande. */
+/** DELETE ?id= — Supprime le service d'un prestataire et ses commandes jamais payées ; refusé si l'une d'elles est payée ou en cours. */
 export async function DELETE(req: NextRequest) {
   if (!(await requireAdmin())) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
-  const { count } = await prisma.apporteurService.deleteMany({ where: { id: req.nextUrl.searchParams.get("id") ?? "", orders: { none: {} } } });
-  return count ? NextResponse.json({ success: true }) : NextResponse.json({ error: "Service introuvable, ou déjà commandé." }, { status: 409 });
+  const id = req.nextUrl.searchParams.get("id") ?? "";
+  // Commandes effacées avec le service, dans la même transaction : tout ou rien
+  const count = await prisma.$transaction(async (t) => {
+    const { count } = await t.apporteurService.deleteMany({ where: { id, orders: { every: { paidAt: null, status: { in: ["EN_ATTENTE", "ANNULEE"] } } } } });
+    if (count) await t.apporteurServiceOrder.deleteMany({ where: { serviceId: id } });
+    return count;
+  });
+  return count ? NextResponse.json({ success: true }) : NextResponse.json({ error: "Service introuvable, ou lié à une commande payée ou en cours." }, { status: 409 });
 }
