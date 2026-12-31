@@ -23,7 +23,13 @@ const STATUTS: Record<string, [string, string]> = {
   EXPIRE: ["Abonnement arrivé à échéance", "bg-red-100 text-red-700"],
 };
 const dateFr = (d: string | null, heure = true) => d ? new Date(d).toLocaleString("fr-FR", { timeZone: "Africa/Porto-Novo", day: "numeric", month: "short", year: "numeric", ...(heure ? { hour: "2-digit", minute: "2-digit" } : {}) }) : "—";
-const jours = (d: string | null) => d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86_400_000) : null;
+/** Jours du calendrier (heure du Bénin) avant la date limite : 0 = aujourd'hui, -1 = heure passée. */
+const jourBenin = (t: number) => Math.floor((t + 3_600_000) / 86_400_000);
+const jours = (d: string | null) => {
+  if (!d) return null;
+  const fin = new Date(d).getTime();
+  return fin < Date.now() ? -1 : jourBenin(fin) - jourBenin(Date.now());
+};
 const liste = (t: string) => [...new Set(t.split(/[,;\n]/).map((x) => x.trim()).filter((x) => x.length >= 3))];
 
 export default function VeillePage() {

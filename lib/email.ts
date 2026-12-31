@@ -302,6 +302,7 @@ export type AvisCourriel = { reference: string; objet: string; autorite?: string
 
 /** Client : nouveaux avis correspondant à ses critères. */
 export async function sendVeilleClient({ to, name, avis, total }: { to: string; name: string; avis: AvisCourriel[]; total: number }) {
+  const nouveaux = `${total} ${total > 1 ? "nouveaux" : "nouvel"} avis`;
   const lignes = avis.map((a) => `
     <tr><td style="padding:14px 0;border-bottom:1px solid #eee;">
       <p style="margin:0 0 4px;color:#192338;font-weight:700;line-height:1.4;">${esc(a.objet)}</p>
@@ -311,14 +312,14 @@ export async function sendVeilleClient({ to, name, avis, total }: { to: string; 
       ${a.lien ? `<a href="${a.lien}" style="color:#31487A;font-size:13px;">Voir l'avis</a>` : ""}
     </td></tr>`).join("");
   const content = `
-    <h2 style="color:#192338;font-size:22px;margin:0 0 8px;">${total} nouvel(s) avis pour vous 🔎</h2>
+    <h2 style="color:#192338;font-size:22px;margin:0 0 8px;">${nouveaux} pour vous 🔎</h2>
     <p style="color:#555;margin:0 0 8px;">Bonjour <strong>${esc(name)}</strong>,</p>
     <p style="color:#555;line-height:1.6;margin:0 0 8px;">Voici les avis d'appel d'offres publiés récemment qui correspondent à vos critères de veille.</p>
     <table style="width:100%;border-collapse:collapse;">${lignes}</table>
     ${total > avis.length ? `<p style="color:#555;margin:16px 0 0;">Et ${total - avis.length} autre(s) dans votre espace.</p>` : ""}
     ${btn("Voir toute ma veille →", `${APP_URL}/dashboard/client/veille`)}
     <p style="color:#888;font-size:12px;">Vous recevez ce courriel parce que vous êtes abonné à la veille SHIFT UP. Modifiez vos critères depuis votre espace.</p>`;
-  return resend.emails.send({ from: FROM, to, replyTo: REPONSE, subject: `Veille SHIFT UP : ${total} nouvel(s) avis d'appel d'offres`, html: baseLayout(content, "Veille des appels d'offres") });
+  return resend.emails.send({ from: FROM, to, replyTo: REPONSE, subject: `Veille SHIFT UP : ${nouveaux} d'appel d'offres`, html: baseLayout(content, "Veille des appels d'offres") });
 }
 
 /** Client : abonnement activé, suspendu ou arrivé à échéance. */
