@@ -98,7 +98,7 @@ export default function EnTeteEspace({ role, nom }: { role: string; nom: string 
         {client && (
           <>
             <Link href="/dashboard/client/nouvelle-demande" className="whitespace-nowrap font-semibold text-su-bleu">+ Nouvelle demande</Link>
-            {PLUS_CLIENT.slice(0, 3).map((l) => <Link key={l.href} href={l.href} className="whitespace-nowrap text-gray-600">{l.label}</Link>)}
+            {PLUS_CLIENT.slice(0, 4).map((l) => <Link key={l.href} href={l.href} className="whitespace-nowrap text-gray-600">{l.label}</Link>)}
             <Link href="/dashboard/profil" className="whitespace-nowrap text-gray-600">Profil</Link>
           </>
         )}
